@@ -38,12 +38,20 @@ class Config:
         return {**{k: v for k, v in self.data.items() if k not in SECRETS},
                 "connected": model_configured(self.data), "api_configured": model_configured(self.data),
                 "api_key_saved": bool(self.data['api_key']),
+                "search_key_saved": bool(self.data['search_key']),
                 "telegram_configured": bool(self.data["telegram_token"]),
                 "gmail_connected": bool(self.data["gmail_tokens"])}
 
     def proposed(self, values):
         proposed = self.data.copy()
+        clear_search_key = values.get('clear_search_key', False)
+        if type(clear_search_key) is not bool:
+            raise ValueError('Invalid clear search key operation')
+        if clear_search_key and values.get('search_key'):
+            raise ValueError('Remove the saved search key or replace it, not both')
         for k, v in values.items():
+            if k == 'clear_search_key':
+                continue
             if k not in DEFAULTS or k == "gmail_tokens":
                 raise ValueError("Unknown setting")
             if k in SECRETS and v == "":
@@ -61,6 +69,8 @@ class Config:
             if k == "avatar" and v not in {x["id"] for x in json.loads((Path(__file__).parent / "static/avatars/catalog.json").read_text())}:
                 raise ValueError("Choose an available character")
             proposed[k] = v
+        if clear_search_key:
+            proposed['search_key'] = ''
         if 'base_url' in values:
             proposed['base_url'] = endpoint(proposed['base_url'])
         if proposed['api_protocol'] not in {'chat_completions', 'ollama'}:

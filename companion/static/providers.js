@@ -30,7 +30,7 @@ function providerForm(onSave,submitLabel='Save'){
  }
  select.onchange=()=>{const p=modelProviders.find(x=>x.id===select.value);endpoint.value=p.url;protocol.value=p.protocol;model.value=p.model;key.value='';choices.replaceChildren();error.hidden=true;refreshFields()};
  endpoint.oninput=protocol.onchange=()=>{choices.replaceChildren();refreshFields()};refreshFields();
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;find.disabled=true;error.hidden=true;try{await api('settings',values());key.value='';await refresh();await onSave()}catch(e){error.textContent=e.message;error.hidden=false}finally{save.disabled=false;find.disabled=false}};
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;find.disabled=true;error.hidden=true;try{await api('settings',values());key.value='';await refresh();if(form.isConnected)await onSave()}catch(e){error.textContent=e.message;error.hidden=false}finally{save.disabled=false;find.disabled=false}};
  return form;
 }
 function showModelProvider(){settingsDialog('Model connection',[providerForm(async()=>{$('#modal').close();await loadModels()})])}

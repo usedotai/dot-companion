@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Local visual-audit fixes. Not published.
+
+- Keep images and file outputs visible in reply threads.
+- Refresh completed tasks when returning from settings without resetting open forms.
+- Preserve newly typed drafts while a previous message is being submitted.
+- Resume overdue reminders after choosing their next time.
+- Preserve open dialogs when earlier connection or settings requests finish.
+- Keep unsaved search settings when removing a stored search key.
+- Fit animated characters in the narrow customization layout and validate blank names inline.
+- Support horizontal keyboard navigation in mobile settings.
+
 ## 0.1.0a4 - 2026-12-04
 
 Private source alpha. No public release or desktop installer.
