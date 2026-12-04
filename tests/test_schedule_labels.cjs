@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require.resolve('../companion/static/app.js'), 'utf8');
+const context = {state: {schedule_runs: [{schedule:'reminder',occurrence:100}]}};
+vm.createContext(context);
+vm.runInContext(source.slice(source.indexOf('function scheduleCompleted('), source.indexOf('function showSchedules(')), context);
+const job = {id:'reminder',enabled:0,interval:0,due:100};
+assert.equal(context.scheduleLabel(job), 'Completed');
+assert.equal(context.scheduleLabel({...job,due:200}), 'Paused');
+assert.equal(context.scheduleCompleted({...job,due:200}), false);
+assert.equal(context.scheduleLabel({...job,interval:3600}), 'Paused');
+assert.equal(context.scheduleCompleted({...job,enabled:1}), false);
+console.log('Schedule labels: previous runs do not mark a rescheduled, paused reminder completed.');

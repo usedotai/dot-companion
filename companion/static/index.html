@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dot Companion</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/companion-ui.css"><link rel="stylesheet" href="/static/controls.css"></head>
+<body class="booting dark">
+<section id="onboarding" hidden aria-label="Meet your dot">
+ <button id="intro-close" aria-label="Close introduction" hidden>×</button>
+ <div class="arrival-wash" aria-hidden="true"></div>
+ <div class="intro-scroll"><div class="intro-scene">
+  <div id="character-stage"><div id="character"><span class="character-float"><img src="/static/avatars/ember.png" alt="Your dot" draggable="false"></span></div></div>
+  <div id="intro-copy" aria-live="polite"></div>
+  <div id="intro-controls"></div>
+ </div></div>
+</section>
+<aside id="sidebar">
+ <button class="brand" id="home"><span class="mini-dot dot-ring" aria-hidden="true"></span><span id="companion-name">Dot</span></button>
+ <div class="sidebar-bottom"><button id="memory-nav">◇ <span>Memory</span></button><button id="activity-nav">◷ <span>Activity</span></button><button id="settings-nav" aria-label="Open profile menu" aria-expanded="false"><span class="avatar">D</span><span>Companion</span><span class="chevron">⌄</span></button></div>
+ <div id="account-menu" class="floating-menu" hidden><button id="account-settings">Settings</button><button id="account-memory">Memory</button><button id="account-activity">Activity</button></div>
+</aside>
+<button id="sidebar-scrim" aria-label="Close navigation" tabindex="-1"></button>
+<main><div id="conversation">
+ <header><span id="room-title" class="sr-only">Conversation</span>
+  <button id="profile-toggle" aria-label="Open companion profile" aria-expanded="false"><span class="dot-ring" aria-hidden="true"></span><span id="header-name">Dot</span></button>
+  <div class="header-actions"><button id="dot-actions" aria-label="Companion actions" aria-expanded="false" aria-haspopup="menu">⋯</button><span id="connection" hidden></span><button id="profile-options" title="Profile" aria-label="Toggle profile" aria-expanded="false">☷</button></div>
+ <div id="dot-menu" class="floating-menu" role="menu" hidden><button role="menuitem" id="dot-rename">Rename</button><button role="menuitem" id="dot-customize">Customize</button><button role="menuitem" id="dot-scheduled">Scheduled</button><button role="menuitem" id="dot-connections">Connections</button></div>
+ </header>
+ <section id="chat" aria-label="Conversation"><div id="welcome" hidden><img id="home-character" hidden alt=""><h1 id="welcome-title">Hi. I’m Dot.</h1><p>What’s on your mind?</p><div class="suggestions"><button data-prompt="Help me plan my week. Ask me what matters most first.">Plan my week</button><button data-prompt="Build a beautiful small website in this project. Ask me what it should be about first.">Make something</button><button data-prompt="What can you do, and which tools are connected right now?">Show me around</button></div></div><div id="messages" aria-live="polite"></div></section>
+ <section id="page" hidden></section>
+ <footer id="composer-area"><div id="requests" aria-label="Pending requests" hidden></div><div id="queue"></div><div id="reply-preview" hidden></div>
+  <div id="composer-menu" class="floating-menu" hidden><button type="button" id="project">▱ <span id="project-name">New project</span></button><label for="model">Model</label><select id="model" aria-label="Model"><option>dot-kimi-k2-6</option></select></div>
+  <form id="composer"><button type="button" id="composer-more" aria-label="More options" aria-expanded="false">+</button><textarea id="input" placeholder="Send a message" rows="1" aria-label="Message"></textarea><div class="composer-tools"><button type="button" id="steer" title="Steer at the next step" hidden>Steer</button><button type="button" id="stop" aria-label="Stop task" hidden>■</button><button type="submit" id="send" aria-label="Send message">↑</button></div></form>
+ </footer>
+</div><section id="profile-panel" aria-label="Companion profile" hidden></section><section id="output-panel" aria-label="Output preview" hidden></section></main><div id="toast" role="status" hidden></div><dialog id="modal"><form method="dialog"><button class="close" aria-label="Close">×</button></form><div id="modal-body"></div></dialog><script src="/static/character-gaze.js"></script><script src="/static/character.js"></script><script src="/static/markdown-table.js"></script>
+<script src="/static/controls.js"></script><script src="/static/providers.js"></script><script src="/static/app.js"></script><script src="/static/onboarding.js"></script>
+</body></html>

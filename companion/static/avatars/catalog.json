@@ -1,0 +1,122 @@
+[
+  {
+    "id": "ember",
+    "name": "Ember",
+    "description": "a tiny coral-red baby dragon with a cream belly, two little swept-back amber horns, stubby folded wings, curled tail and a confident gentle grin",
+    "src": "/static/avatars/ember.png"
+  },
+  {
+    "id": "moss",
+    "name": "Moss",
+    "description": "a moss-green forest dragon with tiny fern-shaped horns, mossy cheek freckles, a round sage belly, folded leaf-like wings and a curious expression",
+    "src": "/static/avatars/moss.png"
+  },
+  {
+    "id": "nimbus",
+    "name": "Nimbus",
+    "description": "a milky sky-blue cloud dragon with two tiny ivory horns, a puffy cloud-like mane, small rounded wings and a sleepy smile",
+    "src": "/static/avatars/nimbus.png"
+  },
+  {
+    "id": "nova",
+    "name": "Nova",
+    "description": "a midnight-indigo star salamander with soft lavender star-shaped external gills, tiny gold freckles and a bright curious face",
+    "src": "/static/avatars/nova.png"
+  },
+  {
+    "id": "coral",
+    "name": "Coral",
+    "description": "a peach-pink axolotl spirit with six rounded coral gills, tiny round feet and a broad friendly smile",
+    "src": "/static/avatars/coral.png"
+  },
+  {
+    "id": "sprout",
+    "name": "Sprout",
+    "description": "a mint-green forest fox with a cream face, large rounded ears tipped like leaves, a fluffy curled tail and tiny leaf sprig on its forehead",
+    "src": "/static/avatars/sprout.png"
+  },
+  {
+    "id": "pebble",
+    "name": "Pebble",
+    "description": "a charcoal-gray baby rock golem with a rounded stone body, pale sage moss tuft, stubby hands, mineral freckles and a shy smile",
+    "src": "/static/avatars/pebble.png"
+  },
+  {
+    "id": "taro",
+    "name": "Taro",
+    "description": "a lilac dumpling-shaped creature with two floppy rabbit ears, tiny feet, violet cheeks and an inquisitive expression",
+    "src": "/static/avatars/taro.png"
+  },
+  {
+    "id": "sol",
+    "name": "Sol",
+    "description": "a warm golden baby griffin with a short curved cream beak, tiny feather crown, folded apricot wings and a proud gentle face",
+    "src": "/static/avatars/sol.png"
+  },
+  {
+    "id": "fin",
+    "name": "Fin",
+    "description": "a teal miniature whale spirit with a small rounded forehead fin, cream belly, tiny floating flippers and a cheerful smile",
+    "src": "/static/avatars/fin.png"
+  },
+  {
+    "id": "fern",
+    "name": "Fern",
+    "description": "a pale sage mushroom sprite with a soft moss-green domed cap with cream spots, a tiny rounded body and a smiling face peeking out beneath the brim",
+    "src": "/static/avatars/fern.png"
+  },
+  {
+    "id": "miso",
+    "name": "Miso",
+    "description": "a cinnamon-red tiny raccoon-like spirit with a cream muzzle, rounded little ears, subtle darker eye mask and a curled striped tail",
+    "src": "/static/avatars/miso.png"
+  },
+  {
+    "id": "lumen",
+    "name": "Lumen",
+    "description": "a pale lemon firefly spirit with a round translucent-looking amber belly, short black antennae, tiny ivory wings and a curious happy face",
+    "src": "/static/avatars/lumen.png"
+  },
+  {
+    "id": "boba",
+    "name": "Boba",
+    "description": "a dusty-rose round octopus creature with eight short soft curled tentacles, one raised in greeting and a tiny mischievous smile",
+    "src": "/static/avatars/boba.png"
+  },
+  {
+    "id": "flint",
+    "name": "Flint",
+    "description": "a burnt-orange small triceratops-like dragon with a softly scalloped head frill, three blunt cream horns, plump body and a gentle determined smile",
+    "src": "/static/avatars/flint.png"
+  },
+  {
+    "id": "frost",
+    "name": "Frost",
+    "description": "an icy mint-blue arctic owl creature with a round body, tiny ear tufts, cream face disk, small beak and sleepy glossy eyes",
+    "src": "/static/avatars/frost.png"
+  },
+  {
+    "id": "echo",
+    "name": "Echo",
+    "description": "a plum-purple tiny bat spirit with oversized round ears, small folded mauve wings, tiny feet and an endearing smile without fangs",
+    "src": "/static/avatars/echo.png"
+  },
+  {
+    "id": "pollen",
+    "name": "Pollen",
+    "description": "a butter-yellow bee-bear creature with a rounded teddy face, two little antennae, a caramel stripe around its belly and tiny pearl-white wings",
+    "src": "/static/avatars/pollen.png"
+  },
+  {
+    "id": "ripple",
+    "name": "Ripple",
+    "description": "a jade-green turtle spirit with a rounded turquoise shell patterned with soft spiral shapes, stubby cream feet and a content smile",
+    "src": "/static/avatars/ripple.png"
+  },
+  {
+    "id": "cosmo",
+    "name": "Cosmo",
+    "description": "a periwinkle little alien explorer creature with a rounded pear-shaped body, two short bobble antennae, small coral belly patch and a wonder-filled face",
+    "src": "/static/avatars/cosmo.png"
+  }
+]

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.env*
+.runtime/
+dist/
+build/
+test-results/
+
+companion/static/reference-local/

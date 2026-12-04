@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dot-companion"
+version = "0.1.0a4"
+description = "A persistent, self-hosted personal agent"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"]
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.11,<4"]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.49,<2"]
+computer = ["pyautogui>=0.9.54,<1"]
+
+[project.scripts]
+dot-companion = "companion.server:main"
+dot-companion-tools = "companion.bridge:main"
+
+[tool.setuptools.package-data]
+companion = ["static/*", "static/avatars/*.png", "static/avatars/*.json", "native_source/*.swift", "native_source/*.c"]
+
+[tool.setuptools.packages.find]
+include = ["companion*"]
+exclude = ["tests*", "scripts*"]

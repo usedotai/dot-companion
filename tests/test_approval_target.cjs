@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require.resolve('../companion/static/app.js'), 'utf8');
+const start = source.indexOf('function computerTarget(');
+const end = source.indexOf('function computerRequest(', start);
+const context = {historyCache: [{body: JSON.stringify({role:'user', content:'Open Calculator'})}]};
+vm.createContext(context);
+vm.runInContext(source.slice(start, end), context);
+assert.equal(context.computerTarget({parameters:{bundle_id:'com.apple.calculator'}}, null), 'com.apple.calculator');
+context.historyCache.push({body:'invalid'}, {body:JSON.stringify({role:'tool',content:JSON.stringify({foreground:{pid:42,name:'Calculator'}})})});
+assert.equal(context.computerTarget({parameters:{expected_pid:42}}, null), 'Calculator');
+assert.equal(context.computerTarget({parameters:{expected_pid:99}}, null), 'the selected app');
+assert.equal(context.computerTarget({}, {label:'Approved app'}), 'Approved app');
+console.log('Approval target: first action, malformed history, matching app and scope label passed.');

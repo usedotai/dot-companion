@@ -1,0 +1,45 @@
+# Choose your model provider
+
+Dot is the default, not a requirement. Choose a provider during setup or open Settings → General → Provider. Your conversation, files and approval controls stay in Companion when you change providers. Inference goes to the endpoint you select.
+
+| Connection | Setup | Protocol |
+| --- | --- | --- |
+| Dot | Enter your Dot API key and choose a model. | Chat Completions with Dot session handling |
+| Ollama | Start your local Ollama server, choose Ollama, then Find models. No Dot account or key is needed. | Native `/api/chat`, streamed NDJSON |
+| LM Studio | Start its local server, choose LM Studio and Find models. Enter a key if your server requires one. | Compatible `/v1/chat/completions` |
+| OpenRouter | Enter your own OpenRouter key and choose a model. | Compatible Chat Completions |
+| Other provider | Enter a compatible server URL, API key if required, and model ID. Find models is optional. | Chat Completions or Ollama native |
+
+For Ollama, use `http://127.0.0.1:11434`, without `/v1`. Install a model in Ollama first. Companion lists installed models; it never downloads one automatically. The adapter checks advertised tool and vision capabilities before inference, retains tool results and images across turns, and streams text and thinking separately. A smaller local model may be slower or less reliable at agent tasks than a hosted model.
+
+For LM Studio, the default is `http://127.0.0.1:1234/v1`. Other compatible servers, including vLLM and llama.cpp, can use Other provider. Compatibility is determined by the protocol and selected model, not the provider's name. Native Anthropic Messages, native Gemini and Responses-only endpoints do not work directly with these adapters. Use a compatible gateway or add an adapter; do not claim universal provider support.
+
+Local loopback endpoints can omit authentication. Remote endpoints require HTTPS and a key, including remote Ollama. Plain HTTP LAN servers are not supported. Changing the endpoint or protocol clears the previous credential, and requires a model selection. Enter the new provider's key explicitly. Switching back does not restore an old key automatically. Finish or cancel pending tasks before changing the connection; Companion never reroutes active work silently.
+
+Find models only requests the catalog. It does not save the draft or run inference. If a provider does not expose a catalog, enter the model ID manually. Continuing onboarding sends the greeting to your selected model. Hosted inference may consume credits.
+
+A saved configuration is not proof of connectivity. Connections shows Not tested until you intentionally run Test. Checks show Checking, Connected or Needs attention, with the last check time. Changing the key, model, protocol or endpoint invalidates that result. A successful text check does not prove tool or image quality.
+
+## Tools and privacy
+
+Computer use, files, browser controls, memory, schedules and approvals belong to Companion, not the inference provider. Tools still need their own permissions and prerequisites. Visual computer tasks require a model that supports images and tool calls.
+
+Dot's integrated web search is available on the Dot route. With other model providers, configure Brave Search or SearXNG for web search. Direct page fetching, browser tools and Commons image search are separate tools. Selecting Ollama does not make enabled web, Telegram or Gmail connections offline. With a hosted model, conversation context and requested screenshots are sent to that provider. Local model inference alone does not guarantee every enabled feature stays on-device.
+
+## Failures
+
+| Failure | What to do |
+| --- | --- |
+| Authentication | Check or replace your provider key. |
+| Credits | Fund the account for your selected provider. Dot credits do not pay another provider. |
+| Rate limit | Wait and retry. Only explicit pre-stream 429 responses are retried, up to three attempts with bounded delays. |
+| Context limit | Compact the conversation or explicitly select a suitable model. |
+| Interrupted stream | Review the task before resuming. Partial streams are not automatically replayed. |
+| Missing local server | Start Ollama or LM Studio and check the URL. |
+| Unsupported tools or vision | Select an installed model that supports the required capabilities. |
+
+Context metadata is used when available, with a conservative fallback. Ollama receives an explicit bounded context setting. No automatic provider fallback is enabled.
+
+## Verification limits
+
+The Dot route has a bounded live check. The native Ollama adapter has HTTP protocol tests covering discovery, text, thinking, tool-result replay, image conversion, capability rejection, interrupted streams and cancellation. Ollama and LM Studio are not installed on the development Mac, so these changes do not claim a live local-model quality benchmark. Other compatible hosted providers need their own credentials for live verification.

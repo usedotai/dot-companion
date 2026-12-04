@@ -1,0 +1,20 @@
+name: Bug report
+description: Report a reproducible problem
+title: "[Bug] "
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: Include steps, expected behavior and actual behavior. Remove personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python, Companion version and redacted doctor output. Never attach credentials or state files.
+  - type: textarea
+    id: checks
+    attributes:
+      label: What have you checked?
