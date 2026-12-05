@@ -38,7 +38,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
   await self.tg.outbox();await self.message('/answer Checklist');await self.wait(t['id'],{'done'})
   self.model.replies=[call('write_file',{'path':'hello','content':'test'},'c2'),{'role':'assistant','content':'Saved'}]
   await self.message('Write');t=self.store.one('SELECT * FROM tasks ORDER BY created DESC LIMIT 1');await self.wait(t['id'],{'waiting'});await self.tg.outbox()
-  sent=next(x.args[1] for x in reversed(self.tg.api.call_args_list) if x.args[0]=='sendMessage' and 'reply_markup' in x.args[1] and x.args[1]['reply_markup']['inline_keyboard'][0][0]['text']=='Allow')
+  sent=next(x.args[1] for x in reversed(self.tg.api.call_args_list) if x.args[0]=='sendMessage' and 'reply_markup' in x.args[1] and x.args[1]['reply_markup']['inline_keyboard'][0][0]['text']=='Allow once')
   callback=sent['reply_markup']['inline_keyboard'][0][0]['callback_data']
   await self.tg.handle({'update_id':90,'callback_query':{'id':'callback','from':{'id':7},'data':callback,'message':{'message_id':99,'chat':{'id':7,'type':'private'}}}})
   await self.wait(t['id'],{'done'});self.assertTrue(any(x.args[0]=='deleteMessage' for x in self.tg.api.call_args_list))

@@ -160,12 +160,12 @@ function computerRequest(card,body,choices,a,args,decide){
  card.classList.add('app-approval');card.setAttribute('role','alert');
  const header=el('div',undefined,'approval-heading'),icon=el('span',undefined,'approval-app-icon');icon.append(uiIcon('computer'));
  const label=el('div',undefined,'approval-label');label.append(el('span','Computer access','approval-eyebrow'));
- const title=scope?'Allow '+target+'?':({status:'Check computer access?',capabilities:'Check computer capabilities?',apps:'See open apps?',open_app:'Open '+target+'?',observe:'Look at '+target+'?',accessibility:'Read '+target+'?',screenshot:'Capture your screen?',click:'Click in '+target+'?',type:'Type in '+target+'?',key:'Press keys in '+target+'?',scroll:'Scroll in '+target+'?',drag:'Drag in '+target+'?'}[args.action]||'Use your computer?');
+ const title=args.share===true?'Capture and share this screen?':scope?'Allow '+target+'?':({status:'Check computer access?',capabilities:'Check computer capabilities?',apps:'See open apps?',open_app:'Open '+target+'?',observe:'Look at '+target+'?',accessibility:'Read '+target+'?',screenshot:'Capture your screen?',click:'Click in '+target+'?',type:'Type in '+target+'?',key:'Press keys in '+target+'?',scroll:'Scroll in '+target+'?',drag:'Drag in '+target+'?'}[args.action]||'Use your computer?');
  const h=el('h3',title);h.id='request-'+a.id;label.append(h);header.append(icon,label);body.append(header);card.setAttribute('aria-labelledby',h.id);
  if(scope)body.append(el('p','Use this app for the current task.','approval-description'));
  else if(args.action==='type')body.append(el('p',p.text,'approval-description'));
  else if(args.action==='key')body.append(el('p',(p.keys||[]).join(' + '),'approval-description'));
- else if(['screenshot','observe'].includes(args.action))body.append(el('p','Send a screen image to your selected model.','approval-description'));
+ else if(['screenshot','observe'].includes(args.action))body.append(el('p',args.share===true?'Send this screenshot to your selected model and the paired channel for this conversation.':'Send a screen image to your selected model.','approval-description'));
  const details=el('details',undefined,'approval-details');details.append(el('summary','Details'));
  if(scope)details.append(el('p','Dot can read and control this app until the task ends. App captures are sent to your selected model. Other apps need separate approval.'));
  details.append(el('pre',JSON.stringify(args,null,2)));

@@ -47,15 +47,15 @@ class ComputerIntegrationTests(unittest.IsolatedAsyncioTestCase):
    return {'exit_code':0,'output':'{"performed":"test"}'}
   self.runtime.tools.process=process
   with self.assertRaisesRegex(ValueError,'Connect This computer'):
-   await self.runtime.tools.execute('computer',{'action':'status'},task,room)
+   await self.runtime.tools.execute('computer',{'action':'apps'},task,room)
   self.config.data['computer_enabled']=True
-  await asyncio.gather(*(self.runtime.tools.execute('computer',{'action':'status'},task,room) for _ in range(3)))
+  await asyncio.gather(*(self.runtime.tools.execute('computer',{'action':'apps'},task,room) for _ in range(3)))
   self.assertEqual(peak,1)
  async def test_disconnect_cancels_waiting_native_action(self):
   self.config.data['computer_enabled']=True
   self.runtime.tools.process=AsyncMock(return_value={'exit_code':0,'output':'{}'})
   async with self.runtime.tools.computer_lock:
-   waiting=asyncio.create_task(self.runtime.tools.execute('computer',{'action':'status'},{'id':'a'*32},{'workspace':str(self.config.home)}))
+   waiting=asyncio.create_task(self.runtime.tools.execute('computer',{'action':'apps'},{'id':'a'*32},{'workspace':str(self.config.home)}))
    await asyncio.sleep(.01)
    self.config.data['computer_enabled']=False
   with self.assertRaisesRegex(ValueError,'disconnected'):await waiting

@@ -111,6 +111,9 @@ class Runtime:
             'web_fetch': 'available' if 'web_fetch' in names else 'unavailable',
             'browser': 'available with user approval' if 'browser' in names else 'unavailable',
         }) + '. Tool availability is not evidence that a search or verification has occurred.'
+        prompt += '\nComputer connection: ' + ('connected; actions require approval' if self.config.data['computer_enabled'] else 'not connected. Computer capture/control is supported after setup. Explain Settings > Advanced > Computer access > Connect; Telegram users can use /computer. Never claim the product cannot view screens.')
+        if self.store.one('SELECT id FROM channels WHERE room=?', (task['room'],)):
+            prompt += '\nThis conversation is delivered through Telegram. The same enabled tools and approvals apply. When explicitly asked to send a screenshot, call computer with action=screenshot and share=true. Capture approval also authorizes delivering that image to this paired chat. Do not send routine observation screenshots. A capture attachment is queued separately from your text; do not claim delivery is confirmed. Do not suggest uploading an image instead of using a connected computer tool.'
         computer_active = bool(self.store.one(
             "SELECT id FROM actions WHERE task=? AND name='computer' LIMIT 1", (task['id'],)))
         # The provider transcript stays unchanged; only the presentation channel differs.
@@ -243,12 +246,19 @@ class Runtime:
         if not c['gmail_tokens']: disabled.update({'gmail_search', 'gmail_read', 'gmail_send'})
         if not c['search_key'] and not c['search_url'] and not (uses_dot_api(self.config) and c['api_key']): disabled.add('web_search')
         if not c['browser_enabled']: disabled.add('browser')
-        if not c['computer_enabled']: disabled.add('computer')
         if not c['harness_command'] and c.get('harness_kind', 'custom') == 'custom': disabled.update({'harness', 'harness_sessions'})
         if not c.get('skills_dirs'): disabled.update({'skill_list', 'skill_read'})
         policy = self.store.one('SELECT tools FROM task_policies WHERE task=?', (task_id,)) if task_id else None
         allowed = set(json.loads(policy['tools'])) if policy else None
-        return [t for t in TOOLS if t['function']['name'] not in disabled and (allowed is None or t['function']['name'] in allowed)]
+        selected = [t for t in TOOLS if t['function']['name'] not in disabled and (allowed is None or t['function']['name'] in allowed)]
+        if not c['computer_enabled']:
+            from copy import deepcopy
+            selected = deepcopy(selected)
+            for tool in selected:
+                if tool['function']['name'] == 'computer':
+                    tool['function']['description'] = 'Check computer connection status. Computer control exists but is disconnected. Explain setup instead of claiming screenshots are unsupported. No capture or input is allowed until connected.'
+                    tool['function']['parameters']['properties']['action']['enum'] = ['status', 'capabilities']
+        return selected
 
     def safe_error(self, error):
         text = str(error)[:500]
@@ -299,9 +309,17 @@ class Runtime:
             if name not in {t['function']['name'] for t in self.available_tools(task['id'])}:
                 raise ValueError('This tool is not enabled for this task')
             grant = self.computer_grants.grant_for(task['id'], args) if name == 'computer' else None
+            if name == 'computer' and args.get('share') is True:
+                grant = None
             if grant and self.computer_grants.denied_shortcut(args):
                 return {'error': 'This shortcut leaves the approved app and was not executed. Use app-local controls instead; do not repeat this shortcut.', 'performed': False, 'app_access_preserved': True}
-            safe_status = name == 'computer' and args.get('action') in {'status', 'capabilities'} and self.config.data['computer_enabled'] and not self.config.data['computer_command']
+            if name == 'computer' and not self.config.data['computer_enabled'] and args.get('action') not in {'status', 'capabilities'}:
+                raise ValueError('Computer access is not connected. Use /computer in Telegram or Settings > Advanced > Computer access in Companion.')
+            if name == 'computer' and args.get('share') is True:
+                pid = (args.get('parameters') or {}).get('expected_pid')
+                if type(pid) is not int or pid <= 0:
+                    raise ValueError('No screenshot was captured. Shared screenshots require parameters.expected_pid for the intended app window. Use apps or open_app to identify that app, then retry with its PID.')
+            safe_status = name == 'computer' and args.get('action') in {'status', 'capabilities'} and (not self.config.data['computer_enabled'] or not self.config.data['computer_command'])
             action = self.store.action(task['id'], call['id'], name, args, (name in APPROVAL or name == 'ask_user') and not grant and not safe_status)
             if grant:
                 self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)', ('computer-scope:' + action['id'], 'true'))

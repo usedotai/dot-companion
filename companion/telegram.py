@@ -61,7 +61,7 @@ class Telegram:
     def menu(self):
         return [[{'text': 'New chat', 'callback_data': 'cmd:/new'}, {'text': 'Projects', 'callback_data': 'cmd:/projects'}],
                 [{'text': 'Models', 'callback_data': 'cmd:/models'}, {'text': 'Tasks', 'callback_data': 'cmd:/tasks'}],
-                [{'text': 'Memory', 'callback_data': 'cmd:/memory'}, {'text': 'Help', 'callback_data': 'cmd:/help'}]]
+                [{'text': 'Computer', 'callback_data': 'cmd:/computer'}, {'text': 'Help', 'callback_data': 'cmd:/help'}]]
 
     async def download_voice(self, voice):
         if not isinstance(voice, dict) or not isinstance(voice.get('file_id'), str):
@@ -114,7 +114,9 @@ class Telegram:
             room = self.store.room('Telegram', workspace)
             self.store.run('INSERT INTO channels VALUES(?,?,?,?)', ('telegram:' + chat, user_id, room, time.time()))
             self.put('pair', {})
-            await self.send(chat, 'Connected to Dot.', self.menu()); return
+            text = 'Connected to ' + self.config.data.get('name', 'Dot') + '.'
+            if not self.config.data['computer_enabled']: text += '\nComputer access is off. Choose Computer to finish setup.'
+            await self.send(chat, text, self.menu()); return
         if owner['user_id'] != user_id: return
         room = owner['room']
         if not callback and msg.get('voice'):
@@ -137,16 +139,27 @@ class Telegram:
                 await self.api('deleteMessage', {'chat_id': chat, 'message_id': msg['message_id']})
                 return
             if text.startswith('decision:'):
-                _, reference, decision = text.split(':')
+                parts = text.split(':')
+                if len(parts) != 3 or parts[2] not in {'yes', 'no', 'task'}: raise ValueError('Invalid approval choice')
+                _, reference, decision = parts
                 action = self.kv('approval:' + reference)
                 if not action: raise ValueError('Approval is no longer available')
                 actual = self.store.one('SELECT t.room FROM actions a JOIN tasks t ON t.id=a.task WHERE a.id=?', (action['id'],))
                 if not actual or not self.owns_room(chat, actual['room']): raise ValueError('This approval belongs to another conversation')
-                self.store.approve(action['id'], decision == 'yes', action['fingerprint'])
+                if decision == 'task' and not action.get('task_scope'): raise ValueError('Task access was not offered')
+                await self.runtime.computer_grants.approve(action['id'], decision != 'no', action['fingerprint'], 'task_app' if decision == 'task' else None)
                 await self.api('deleteMessage', {'chat_id': chat, 'message_id': msg['message_id']}); return
+            if text == 'computer:connect':
+                status = await self.runtime.tools.computer_status()
+                if not status.get('ready'): raise ValueError('On your Mac, open Companion > Settings > Advanced > Computer access and finish macOS setup first.')
+                self.config.update({'computer_enabled': True})
+                await self.send(chat, 'Computer connected. Send your task; actions still need approval.', self.menu())
+                return
             text = text.removeprefix('cmd:')
         if text in {'/start', '/menu', '/help'}:
-            await self.send(chat, 'Send a task, or choose below.\n/new · /project name · /projects · /use id\n/models · /model id · /tasks · /cancel id\n/steer message · /compact · /memory\n/answer text · /resume id · /voice', self.menu())
+            await self.send(chat, 'Send a task, or choose below.\n/new · /project name · /projects · /use id\n/models · /model id · /tasks · /cancel id\n/steer message · /compact · /memory\n/answer text · /resume id · /voice · /computer', self.menu())
+        elif text == '/computer':
+            await self.computer_menu(chat)
         elif text == '/voice':
             await self.send(chat, 'Spoken replies are ' + ('on.' if self.kv('spoken:' + chat, False) else 'off.'),
                             [[{'text': 'Turn on', 'callback_data': 'cmd:/voice on'}, {'text': 'Turn off', 'callback_data': 'cmd:/voice off'}]])
@@ -207,6 +220,27 @@ class Telegram:
         elif text:
             self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
 
+    async def computer_menu(self, chat):
+        status = await self.runtime.tools.computer_status()
+        buttons = [[{'text': 'Check again', 'callback_data': 'cmd:/computer'}, {'text': 'Menu', 'callback_data': 'cmd:/menu'}]]
+        if status.get('error') or status.get('supported') is False:
+            text = 'Computer access needs attention. Open Companion > Settings > Advanced > Computer access on your Mac.'
+        elif status.get('ready'):
+            if self.config.data['computer_enabled']:
+                text = 'Computer connected. You can ask me to look at your screen or work in an app. Actions need your approval here.'
+            else:
+                text = 'Your Mac is ready. Connect it to request screenshots and app actions from this paired chat. Each action still needs approval.'
+                buttons.insert(0, [{'text': 'Connect computer', 'callback_data': 'computer:connect'}])
+        elif status.get('custom'):
+            text = 'A custom computer executor is configured. Check its permissions in Companion on your Mac.'
+        else:
+            permissions = status.get('permissions', {})
+            missing = [label for key,label in [('screen','Screen Recording'), ('accessibility','Accessibility')] if not permissions.get(key)]
+            text = 'Finish computer setup on your Mac: Companion > Settings > Advanced > Computer access.'
+            if missing: text += '\nAllow ' + ' and '.join(missing) + ', then check again here.'
+            else: text += '\nRestart Companion after granting access, then check again here.'
+        await self.send(chat, text, buttons)
+
     def owns_room(self, chat, room):
         owner = self.store.one('SELECT room FROM channels WHERE id=?', ('telegram:' + chat,))
         if owner and (owner['room'] == room or room in self.kv('owned:' + chat, [])): return True
@@ -235,9 +269,11 @@ class Telegram:
                 if not result.get('ok'): raise DeliveryRejected('Telegram rejected the audio reply.')
                 return result['result']
 
-    async def upload(self, chat, path, name, photo=False):
-        path = Path(path).resolve()
-        folder = self.config.home / ('images' if photo else 'artifacts')
+    async def upload(self, chat, path, name, photo=False, artifact_photo=False):
+        original = Path(path)
+        if original.is_symlink(): raise DeliveryRejected('Attachment is unavailable')
+        path = original.resolve()
+        folder = self.config.home / ('images' if photo and not artifact_photo else 'artifacts')
         if not path.is_relative_to(folder.resolve()) or not path.is_file() or path.stat().st_size > 10000000:
             raise DeliveryRejected('Attachment is unavailable or too large')
         field = 'photo' if photo else 'document'
@@ -277,12 +313,24 @@ class Telegram:
                     buttons.append([{'text':option[:60], 'callback_data':'answer:'+ref}])
                 return await self.send(chat, data['args']['question']+'\n\nOr use /answer with your own reply.', buttons)
             ref = secrets.token_hex(8)
-            self.put('approval:'+ref, {'id':data['id'], 'fingerprint':data['fingerprint']})
+            scoped = bool(data.get('computer_scope')) and data['name'] == 'computer' and data['args'].get('share') is not True
+            self.put('approval:'+ref, {'id':data['id'], 'fingerprint':data['fingerprint'], 'task_scope':scoped})
             args = data['args']
             labels = {'write_file':'Save '+str(args.get('path','file')), 'run_command':'Run this command:\n'+str(args.get('command',''))[:1000],
                       'gmail_send':'Send email to '+str(args.get('to',''))+'\n'+str(args.get('subject','')),
                       'computer':'Use '+str((args.get('parameters') or {}).get('bundle_id') or 'the approved app'),
                       'browser':'Use the browser', 'schedule':'Schedule this task', 'memory_save':'Remember '+str(args.get('key','this'))}
+            if data['name'] == 'computer':
+                parameters = args.get('parameters') or {}
+                scope = data.get('computer_scope') or {}
+                target = scope.get('label') or parameters.get('bundle_id') or ('app ' + str(parameters['expected_pid']) if parameters.get('expected_pid') else 'your screen')
+                if args.get('share') is True:
+                    labels['computer'] = 'Capture ' + target + ' and send the screenshot to this Telegram chat?'
+                else:
+                    labels['computer'] = {'screenshot':'Capture ', 'observe':'Look at ', 'open_app':'Open ', 'click':'Click in ', 'type':'Type in ', 'key':'Press keys in ', 'scroll':'Scroll in ', 'drag':'Drag in ', 'apps':'List running apps', 'accessibility':'Read controls in '}.get(args.get('action'), 'Use ') + ('' if args.get('action') == 'apps' else target) + '?'
+                    if parameters.get('text'): labels['computer'] += '\n' + str(parameters['text'])
+                    if parameters.get('keys'): labels['computer'] += '\n' + ' + '.join(parameters['keys'])
+                if scoped: labels['computer'] += '\nTask access applies only to this app and ends when the task finishes.'
             if data['name'] == 'harness_action':
                 agent = 'Claude Code' if args.get('agent') == 'claude' else 'Codex'
                 details = args.get('command') or args.get('tool') or 'Change project files'
@@ -297,7 +345,9 @@ class Telegram:
             if detail: text += '\n\n' + str(detail)
             if len(text)>3000 or (data['name']=='run_command' and len(args.get('command',''))>1000):
                 return await self.send(chat,'Review this action in Companion to approve it. The full details are too long for this message.')
-            return await self.send(chat, text, [[{'text':'Allow','callback_data':'decision:'+ref+':yes'}, {'text':'Decline','callback_data':'decision:'+ref+':no'}]])
+            buttons = [[{'text':'Allow once','callback_data':'decision:'+ref+':yes'}, {'text':'Decline','callback_data':'decision:'+ref+':no'}]]
+            if scoped: buttons.insert(0,[{'text':'Allow for this task','callback_data':'decision:'+ref+':task'}])
+            return await self.send(chat, text, buttons)
         if kind == 'task.status' and data['status'] in {'failed','paused'}:
             return await self.send(chat, data.get('error') or 'Task paused.')
         if kind == 'tool.result':
@@ -305,8 +355,11 @@ class Telegram:
             if not isinstance(result, dict): return {}
             output = result.get('output')
             if isinstance(output, dict) and output.get('id'):
-                file = self.store.one('SELECT * FROM outputs WHERE id=? AND room=?', (output['id'],event['room']))
-                if file: return await self.upload(chat,file['path'],file['name'])
+                file = self.store.one('SELECT * FROM outputs WHERE id=? AND room=? AND task=?', (output['id'],event['room'],event['task']))
+                if file:
+                    if output.get('kind') == 'screenshot' and data.get('name') == 'computer':
+                        return await self.upload(chat, file['path'], file['name'], photo=True, artifact_photo=True)
+                    return await self.upload(chat,file['path'],file['name'])
             # Images have independent events so each attachment has its own receipt.
         if kind == 'telegram.image':
             file = self.store.one('SELECT * FROM images WHERE id=? AND room=?', (data['id'],event['room']))

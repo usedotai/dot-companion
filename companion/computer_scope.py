@@ -14,7 +14,7 @@ class ComputerGrants:
         return sys.platform == 'darwin' and c['computer_enabled'] and not c['computer_command']
 
     async def identity(self, args):
-        if not self.enabled() or args.get('action') not in SCOPED_ACTIONS: return None
+        if not self.enabled() or args.get('action') not in SCOPED_ACTIONS or args.get('share') is True: return None
         p = args.get('parameters') or {}
         if args['action'] == 'open_app':
             if not isinstance(p.get('bundle_id'), str) or not p['bundle_id']: return None
