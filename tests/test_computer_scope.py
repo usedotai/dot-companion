@@ -16,6 +16,9 @@ class ComputerScopeTests(unittest.IsolatedAsyncioTestCase):
         self.config.data.update(computer_enabled=True, computer_command=[])
         self.store = Store(self.config.home/'state.sqlite')
         self.runtime = Runtime(self.config, self.store, None)
+        async def native_fixture(request):
+         return json.loads((await self.runtime.tools.process([], str(self.config.home), json.dumps(request)))["output"])
+        self.runtime.tools.native_request = native_fixture
         self.scope = self.runtime.computer_grants
         self.room_id = self.store.room('Test', self.temp.name)
         self.room = self.store.one('SELECT * FROM rooms WHERE id=?',(self.room_id,))
@@ -48,6 +51,23 @@ class ComputerScopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.store.rows("SELECT * FROM events WHERE kind='approval'"))
         self.runtime.tools.execute.assert_not_awaited()
         self.assertFalse(self.scope.offers)
+
+    async def test_incomplete_app_observation_never_prompts_or_runs(self):
+        self.runtime.tools.execute = AsyncMock()
+        for action in ('observe', 'screenshot', 'accessibility'):
+            call={'id':action,'function':{'name':'computer','arguments':json.dumps({
+                'action':action,'parameters':{'bundle_id':'com.apple.calculator'}})}}
+            result=await self.runtime.call(self.task,self.room,call)
+            self.assertEqual(result['code'],'observation_required')
+        self.assertFalse(self.store.rows("SELECT * FROM events WHERE kind='approval'"))
+        self.runtime.tools.execute.assert_not_awaited()
+
+    async def test_changed_installation_rejected_when_pinning(self):
+        self.native['app_path']='/Applications/Calculator.app'
+        _,args=await self.approve()
+        with self.assertRaisesRegex(ValueError,'path changed'):
+            self.scope.pin_opened(self.task['id'],args,{'opened':{**self.native,'app_path':'/tmp/Calculator.app'}})
+        self.assertFalse(self.scope.grants)
     async def test_completed_input_is_not_replayed_when_observation_expired(self):
         args={'action':'click','parameters':{'expected_pid':123,'observation_id':'old','x':10,'y':20}}
         action=self.store.action(self.task['id'],'completed','computer',args,False)

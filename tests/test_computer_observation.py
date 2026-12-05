@@ -96,6 +96,7 @@ class ComputerObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('observation',result);self.run.assert_awaited_once()
 
     async def test_trusted_bounds_are_copied_and_model_bounds_cannot_override(self):
+        self.screen.update(window_id=1234,observed_uptime=200.0)
         observed=await self.observations.observe(self.request,self.run)
         observed['capture_bounds'][0]=999
         captured=[]
@@ -107,6 +108,8 @@ class ComputerObservationTests(unittest.IsolatedAsyncioTestCase):
                                'observed_window_bounds':[888,888,1,1]}}
         result=await self.observations.execute(request,run,{'pid':123},lambda _:None)
         self.assertEqual(captured[0]['app_scope']['observed_window_bounds'],[10,20,100,50])
+        self.assertEqual(captured[0]['app_scope']['observed_window_id'],1234)
+        self.assertEqual(captured[0]['app_scope']['observed_uptime'],200.0)
         self.assertFalse(result['performed'])
         second=await self.observations.execute(request,run,{'pid':123},lambda _:None)
         self.assertEqual(second['code'],'observation_required');self.assertEqual(len(captured),1)

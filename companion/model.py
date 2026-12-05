@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 import aiohttp
 from .reliability import ModelError, model_error
 from .providers import endpoint, model_configured
-from . import ollama
+from . import ollama, native_protocols
 
 
 def uses_dot_api(config):
@@ -34,6 +34,7 @@ class Model:
 
     async def models(self):
         if self.config.data.get('api_protocol') == 'ollama': return await ollama.models(self)
+        if self.config.data.get('api_protocol') in native_protocols.PROTOCOLS: return await native_protocols.models(self)
         async with aiohttp.ClientSession() as session:
             async with session.get(self.base() + "/models", headers=self.headers(), timeout=aiohttp.ClientTimeout(total=30), allow_redirects=False) as response:
                 response.raise_for_status()
@@ -44,6 +45,7 @@ class Model:
                 return data
 
     def headers(self):
+        if self.config.data.get('api_protocol') in native_protocols.PROTOCOLS: return native_protocols.headers(self)
         key = self.config.data['api_key']
         return {'Authorization': 'Bearer '+key} if key else {}
 
@@ -96,6 +98,9 @@ class Model:
             raise ValueError("Add your API key in Settings")
         if self.config.data.get('api_protocol') == 'ollama':
             return await ollama.complete(self, messages, model, tools, emit)
+        if self.config.data.get('api_protocol') in native_protocols.PROTOCOLS:
+            return await native_protocols.complete(self, messages, model, tools, emit)
+        messages = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
         body = {"model": model, "messages": messages, "stream": True, "max_tokens": self.config.data["output_tokens"]}
         if uses_dot_api(self.config):
             body["messages"] = session_messages(messages)

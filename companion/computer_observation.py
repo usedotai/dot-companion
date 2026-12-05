@@ -95,7 +95,9 @@ class ComputerObservations:
                 bounds = next((row.get('bounds') for row in accessibility.get('elements', [])
                                if row.get('role') == 'AXWindow' and self._valid_bounds(row.get('bounds'))), None)
             self.observations[(task_id, pid)] = {'id': ident, 'created': time.monotonic(),
-                                                'window_bounds': list(bounds) if self._valid_bounds(bounds) else None}
+                                                'window_bounds': list(bounds) if self._valid_bounds(bounds) else None,
+                                                'window_id': screenshot.get('window_id') if visual else None,
+                                                'uptime': screenshot.get('observed_uptime') if visual else None}
             result['observation_id'] = ident
         else:
             result.setdefault('error', 'No reliable current app observation is available. No further input is permitted.')
@@ -116,6 +118,10 @@ class ComputerObservations:
                 trusted_scope = dict(grant)
                 if bounds is not None:
                     trusted_scope['observed_window_bounds'] = list(bounds)
+                if type(observation.get('window_id')) is int:
+                    trusted_scope['observed_window_id'] = observation['window_id']
+                if isinstance(observation.get('uptime'), (int, float)):
+                    trusted_scope['observed_uptime'] = observation['uptime']
                 request = {**request, 'app_scope': trusted_scope}
         if action in {'open_app', 'screenshot', 'accessibility'} or action in INPUT_ACTIONS:
             self.revoke_task(request['task_id'])

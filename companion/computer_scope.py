@@ -26,7 +26,7 @@ class ComputerGrants:
         if not isinstance(value, dict) or value.get('error') or not value.get('bundle_id'): return None
         if value.get('pid') is not None and (type(value['pid']) is not int or value['pid'] <= 0 or not isinstance(value.get('launch_time'), (int, float))): return None
         if args['action'] != 'open_app' and not value.get('pid'): return None
-        return {'bundle_id': value['bundle_id'], 'pid': value.get('pid'), 'launch_time': value.get('launch_time'), 'label': value.get('name') or value['bundle_id']}
+        return {**({'app_path': value['app_path']} if value.get('app_path') else {}), 'bundle_id': value['bundle_id'], 'pid': value.get('pid'), 'launch_time': value.get('launch_time'), 'label': value.get('name') or value['bundle_id']}
 
     def enrich(self, action):
         candidate = self.offers.get(action['id'])
@@ -67,7 +67,7 @@ class ComputerGrants:
             old = self.offers.get(ident)
             if not action or action['name'] != 'computer' or not old: raise ValueError('App access offer is no longer available')
             fresh = await self.identity(json.loads(action['args']))
-            if not fresh or fresh['bundle_id'] != old['bundle_id']: raise ValueError('The app changed. Review access again.')
+            if not fresh or fresh['bundle_id'] != old['bundle_id'] or fresh.get('app_path') != old.get('app_path'): raise ValueError('The app changed. Review access again.')
             if old.get('pid') and (fresh.get('pid') != old['pid'] or fresh.get('launch_time') != old['launch_time']):
                 raise ValueError('The app restarted. Review access again.')
             store.approve(ident, True, fingerprint)
@@ -97,6 +97,8 @@ class ComputerGrants:
         grant = self.grant_for(task_id, args)
         opened = result.get('opened') if isinstance(result, dict) else None
         if grant and opened and args['action'] == 'open_app':
+            if grant.get('app_path') and opened.get('app_path') != grant['app_path']:
+                self.revoke_task(task_id); raise ValueError('Opened app path changed; review access again')
             if opened.get('bundle_id') != grant['bundle_id'] or not opened.get('pid') or opened.get('launch_time') is None:
                 self.revoke_task(task_id); raise ValueError('Opened app identity could not be verified')
             if grant.get('pid') and (grant['pid'] != opened['pid'] or grant['launch_time'] != opened['launch_time']):

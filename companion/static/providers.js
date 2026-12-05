@@ -3,6 +3,9 @@ const modelProviders=[
  {id:'ollama',name:'Ollama',url:'http://127.0.0.1:11434',protocol:'ollama',model:''},
  {id:'lmstudio',name:'LM Studio',url:'http://127.0.0.1:1234/v1',protocol:'chat_completions',model:''},
  {id:'openrouter',name:'OpenRouter',url:'https://openrouter.ai/api/v1',protocol:'chat_completions',model:''},
+ {id:'anthropic',name:'Anthropic',url:'https://api.anthropic.com/v1',protocol:'anthropic',model:''},
+ {id:'gemini',name:'Google Gemini',url:'https://generativelanguage.googleapis.com/v1beta',protocol:'gemini',model:''},
+ {id:'responses',name:'Responses API',url:'https://api.openai.com/v1',protocol:'responses',model:''},
  {id:'custom',name:'Other provider',url:'',protocol:'chat_completions',model:''}
 ];
 function currentProvider(c=state.config){return (c.api_protocol==='ollama'?modelProviders.find(p=>p.id==='ollama'):null)||modelProviders.find(p=>p.id!=='custom'&&p.url===c.base_url?.replace(/\/$/,'')&&p.protocol===c.api_protocol)||modelProviders.at(-1)}
@@ -12,7 +15,7 @@ function providerForm(onSave,submitLabel='Save'){
  for(const provider of modelProviders){const option=el('option',provider.name);option.value=provider.id;select.append(option)}select.value=currentProvider(c).id;
  const endpoint=field(form,'Server URL','base_url',c.base_url,'url');endpoint.required=true;
  const protocolLabel=el('label',undefined,'field'),protocol=el('select');protocol.setAttribute('aria-label','API format');protocolLabel.append(el('span','API format'),protocol);form.append(protocolLabel);
- for(const [value,title] of [['chat_completions','Chat Completions'],['ollama','Ollama native']]){const option=el('option',title);option.value=value;protocol.append(option)}protocol.value=c.api_protocol||'chat_completions';
+ for(const [value,title] of [['chat_completions','Chat Completions'],['ollama','Ollama native'],['anthropic','Anthropic Messages'],['gemini','Gemini GenerateContent'],['responses','Responses']]){const option=el('option',title);option.value=value;protocol.append(option)}protocol.value=c.api_protocol||'chat_completions';
  const key=field(form,'API key','api_key','','password');key.autocomplete='new-password';
  const model=field(form,'Model','model',c.model);model.required=true;model.placeholder='Model ID';
  const choices=el('datalist');choices.id='provider-model-choices';model.setAttribute('list',choices.id);form.append(choices);
@@ -26,7 +29,7 @@ function providerForm(onSave,submitLabel='Save'){
   let local=false;try{local=['localhost','127.0.0.1','[::1]'].includes(new URL(endpoint.value).hostname)}catch{}
   const saved=c.api_key_saved&&endpoint.value.replace(/\/$/,'')===c.base_url&&protocol.value===c.api_protocol;
   key.required=!local&&!saved;key.placeholder=saved?'Keep saved key':local?'Optional for a local server':'Paste your provider key';
-  hint.textContent=preset.id==='ollama'?'Use an installed model with tool support.':preset.id==='custom'?'Use a compatible endpoint. Native Messages and Responses APIs are not supported.':'';
+  hint.textContent=preset.id==='ollama'?'Use an installed model with tool support.':preset.id==='custom'?'Choose the API format served by your endpoint.':'';
  }
  select.onchange=()=>{const p=modelProviders.find(x=>x.id===select.value);endpoint.value=p.url;protocol.value=p.protocol;model.value=p.model;key.value='';choices.replaceChildren();error.hidden=true;refreshFields()};
  endpoint.oninput=protocol.onchange=()=>{choices.replaceChildren();refreshFields()};refreshFields();

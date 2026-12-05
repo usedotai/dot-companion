@@ -24,6 +24,8 @@ def create_app(config, store=None, model=None):
     runtime = Runtime(config, store, model)
     telegram = Telegram(runtime)
     connections = Connections(runtime, telegram)
+    from .voice import Voice, MAX_AUDIO_BYTES
+    voice = Voice(config)
 
     @web.middleware
     async def guard(request, handler):
@@ -43,7 +45,7 @@ def create_app(config, store=None, model=None):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; "
             "frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers['Cross-Origin-Opener-Policy'] = 'same-origin'
@@ -58,7 +60,7 @@ def create_app(config, store=None, model=None):
         name = request.match_info['name']
         path = (STATIC / name).resolve()
         if not path.is_relative_to(STATIC.resolve()) or not path.is_file(): raise web.HTTPNotFound()
-        if not (name in {'app.js', 'controls.js', 'controls.css', 'providers.js', 'markdown-table.js', 'style.css', 'character.js', 'character-gaze.js', 'onboarding.js', 'companion-ui.css'} or (name.startswith('avatars/') and path.suffix in {'.png', '.json'})): raise web.HTTPNotFound()
+        if not (name in {'app.js', 'controls.js', 'controls.css', 'providers.js', 'platform.js', 'markdown-table.js', 'style.css', 'character.js', 'character-gaze.js', 'onboarding.js', 'companion-ui.css'} or (name.startswith('avatars/') and path.suffix in {'.png', '.json'})): raise web.HTTPNotFound()
         return web.FileResponse(path)
 
     async def login(request):
@@ -96,6 +98,36 @@ def create_app(config, store=None, model=None):
 
     async def connection_test(request):
         return web.json_response(await connections.check(request.match_info['service']))
+
+    async def voice_status(request):
+        return web.json_response(voice.status())
+
+    async def voice_transcribe(request):
+        if request.content_type != 'multipart/form-data':
+            raise ValueError('Upload one audio recording')
+        if request.content_length and request.content_length > MAX_AUDIO_BYTES + 65536:
+            return web.json_response({'error': 'Recording exceeds the 20 MB limit'}, status=413)
+        try:
+            async with asyncio.timeout(30):
+                reader = await request.multipart()
+                part = await reader.next()
+                if part is None or part.name != 'file' or not part.filename:
+                    raise ValueError('Upload one audio recording')
+                audio = bytearray()
+                while chunk := await part.read_chunk(65536):
+                    audio.extend(chunk)
+                    if len(audio) > MAX_AUDIO_BYTES:
+                        return web.json_response({'error': 'Recording exceeds the 20 MB limit'}, status=413)
+                if await reader.next() is not None:
+                    raise ValueError('Upload only one recording at a time')
+        except TimeoutError:
+            raise ValueError('Recording upload timed out. Try again.') from None
+        return web.json_response(await voice.transcribe(bytes(audio), part.filename, part.headers.get('Content-Type', 'audio/webm')))
+
+    async def voice_speech(request):
+        body = await request.json()
+        result = await voice.speak(body.get('text', ''), body.get('voice'))
+        return web.Response(body=result['audio'], content_type=result['content_type'])
 
     async def computer_status(request):
         return web.json_response(await runtime.tools.computer_status())
@@ -283,6 +315,9 @@ def create_app(config, store=None, model=None):
     app.router.add_post('/login', login)
     app.router.add_get('/api/state', state)
     app.router.add_post('/api/connections/{service}/test', connection_test)
+    app.router.add_get('/api/voice/status', voice_status)
+    app.router.add_post('/api/voice/transcribe', voice_transcribe)
+    app.router.add_post('/api/voice/speech', voice_speech)
     app.router.add_post('/api/deliveries/{event}/retry', retry_delivery)
     app.router.add_get('/api/images/{image}', image)
     app.router.add_get('/api/settings', settings)
@@ -328,6 +363,16 @@ def create_app(config, store=None, model=None):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'service':
+        from .service import main as service
+        return service(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == 'credentials':
+        p=argparse.ArgumentParser(description='Move Companion secrets to the OS credential store')
+        p.add_argument('action',choices=['secure'])
+        p.add_argument('--home',default=str(Path.home()/'.dot-companion'))
+        a=p.parse_args(sys.argv[2:]); Config(a.home).secure_credentials()
+        print('Credentials saved in your OS store. Existing backups may still contain previous file-based secrets.')
+        return
     if len(sys.argv) > 1 and sys.argv[1] == 'doctor':
         from .doctor import main as doctor
         return doctor(sys.argv[2:])

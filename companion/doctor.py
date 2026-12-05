@@ -24,9 +24,22 @@ def inspect(home):
         try: data = json.loads(path.read_text())
         except (ValueError, OSError): add('Configuration', 'error', 'Configuration could not be read')
         if os.name == 'posix': add('File permissions', 'ok' if not path.stat().st_mode & 0o077 else 'needs_attention', 'Configuration should be readable only by its owner')
-    add('Model', 'configured' if model_configured(data) else 'not_connected', 'Test in Connections')
+    secure = bool(data.get('_credential_revision'))
+    add('Credential storage', 'configured' if secure else 'file', 'OS store configured; not unlocked by diagnostics' if secure else 'Owner-only file; optional OS storage available')
+    add('Model protocol', 'configured', data.get('api_protocol', 'chat_completions'))
+    add('Command isolation', 'configured' if data.get('command_sandbox') == 'docker' else 'host', 'Docker executable present' if shutil.which('docker') else 'Docker unavailable; host commands require approval')
+    for agent in ('codex', 'claude'):
+        add(agent + ' CLI', 'available' if shutil.which(agent) else 'not_installed', 'Executable discovery only; protocol and login are checked when used')
+    add('Skills', 'configured' if data.get('skills_dirs') else 'not_configured', str(len(data.get('skills_dirs', []))) + ' trusted folders')
+    from .service import definition
+    try:
+        service_path, _ = definition(home, 8734)
+        add('Login service', 'configured' if service_path.exists() else 'not_installed', 'Definition presence only; process health not checked')
+    except ValueError:
+        add('Login service', 'unsupported', 'No service definition for this OS')
+    add('Model', 'credentials_locked' if secure else ('configured' if model_configured(data) else 'not_connected'), 'Test in Connections')
     for label, key in [('Telegram','telegram_token'), ('Gmail','gmail_tokens')]:
-        add(label, 'configured' if data.get(key) else 'not_connected', 'Test in Connections' if data.get(key) else 'Not configured')
+        add(label, 'credentials_locked' if secure else ('configured' if data.get(key) else 'not_connected'), 'Test in Connections' if data.get(key) else 'Not configured')
     dbpath = home / 'companion.sqlite'
     if dbpath.exists():
         try:

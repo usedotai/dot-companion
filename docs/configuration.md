@@ -28,3 +28,13 @@ python -m pip install '.[browser]'
 ```
 
 Google Chrome must already be installed. The native macOS helper is built from included source when required and needs Apple's command-line developer tools. The fallback computer extra is experimental and has not received equivalent live acceptance. No consumer installer, automatic update service or background daemon is included in this alpha.
+
+## Platform additions
+
+`api_protocol` also accepts `anthropic`, `gemini` and `responses`. Changing the endpoint or protocol clears the old inference key unless a replacement is supplied.
+
+`harness_kind` selects `custom`, `codex` or `claude`; `skills_dirs` contains explicitly trusted absolute paths. `command_sandbox` selects `host` or `docker`, with `sandbox_image` and an opt-in `sandbox_network`. None of these settings installs an external tool.
+
+Voice is off by default. `voice_enabled`, `voice_url`, `voice_api_key`, `transcription_model`, `voice_model` and `voice_name` configure recorded dictation and spoken replies. A separately configured audio endpoint never receives the inference key automatically.
+
+The optional credential migration is a CLI operation, not a settings field. Internal credential revisions are excluded from public settings. See [isolation and credentials](isolation.md).

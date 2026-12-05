@@ -5,6 +5,9 @@ import ScreenCaptureKit
 @_silgen_name("DotCompanionFrontPID")
 func liveForegroundPID() -> Int32
 
+@_silgen_name("DotCompanionSetWindowLocation")
+func setWindowLocation(_ event: CGEvent, _ x: Double, _ y: Double) -> Int32
+
 struct CompanionError: Error, LocalizedError {
     var message: String
     var code: String?
@@ -13,6 +16,7 @@ struct CompanionError: Error, LocalizedError {
 }
 
 @main
+@MainActor
 struct ComputerHelper {
     static let actions = ["capabilities", "status", "scope", "request_permissions", "apps", "open_app", "accessibility", "screenshot", "click", "type", "key", "scroll", "drag"]
     static let inputActions = ["click", "type", "key", "scroll", "drag"]
@@ -23,7 +27,7 @@ struct ComputerHelper {
         ["platform": "macos", "backend": "native", "supported": true, "ready": CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(), "permissions": ["screen": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted()], "screen_recording": CGPreflightScreenCaptureAccess(),
          "accessibility": AXIsProcessTrusted(), "actions": actions,
          "permission_model": "macOS grants Screen Recording and Accessibility separately. This helper never resets or bypasses them.",
-         "cursor": "Uses the system pointer. Move to a display corner to stop input.",
+         "cursor": "App-scoped actions use a separate Dot cursor and process-targeted input. Move your pointer to a display corner to stop input.",
          "coordinate_system": "Main display logical pixels, top-left origin. Input requires expected_pid from a fresh observation.",
          "helper_path": CommandLine.arguments.first ?? ""]
     }
@@ -58,7 +62,7 @@ struct ComputerHelper {
 
     static func appInfo(_ app: NSRunningApplication?) -> [String: Any] {
         guard let app else { return [:] }
-        return ["name": String((app.localizedName ?? "").prefix(300)), "bundle_id": String((app.bundleIdentifier ?? "").prefix(300)), "pid": app.processIdentifier, "launch_time": app.launchDate?.timeIntervalSince1970 as Any? ?? NSNull()]
+        return ["name": String((app.localizedName ?? "").prefix(300)), "bundle_id": String((app.bundleIdentifier ?? "").prefix(300)), "pid": app.processIdentifier, "launch_time": app.launchDate?.timeIntervalSince1970 as Any? ?? NSNull(), "app_path": app.bundleURL?.resolvingSymlinksInPath().path ?? ""]
     }
     static func identity(_ p: [String: Any]) throws -> [String: Any] {
         if p.keys.contains("expected_pid") {
@@ -71,14 +75,20 @@ struct ComputerHelper {
         guard let bundle = p["bundle_id"] as? String, !blockedApps.contains(bundle),
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
               let installed = Bundle(url: url), installed.bundleIdentifier == bundle else { throw CompanionError("An installed app bundle_id is required.") }
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+        guard running.count <= 1 else { throw CompanionError("Multiple running apps share this identifier. Select the intended app by expected_pid.", code: "ambiguous_app") }
+        if let app = running.first {
             return try identity(["expected_pid": app.processIdentifier])
         }
-        return ["bundle_id": bundle, "name": String((installed.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? installed.object(forInfoDictionaryKey: "CFBundleName") as? String ?? bundle).prefix(300)), "pid": NSNull(), "launch_time": NSNull()]
+        return ["bundle_id": bundle, "name": String((installed.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? installed.object(forInfoDictionaryKey: "CFBundleName") as? String ?? bundle).prefix(300)), "pid": NSNull(), "launch_time": NSNull(), "app_path": url.resolvingSymlinksInPath().path]
     }
     static func validateScope(_ p: [String: Any], opening: Bool = false) throws {
         guard let scope = p["_app_scope"] as? [String: Any] else { return }
         guard let bundle = scope["bundle_id"] as? String, !blockedApps.contains(bundle) else { throw CompanionError("Invalid app access grant.") }
+        if let path = scope["app_path"] as? String {
+            let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            guard url.pathExtension == "app", Bundle(url: url)?.bundleIdentifier == bundle else { throw CompanionError("The approved app installation changed. Approve access again.") }
+        }
         if opening {
             guard p["bundle_id"] as? String == bundle else { throw CompanionError("This task does not have access to that app.") }
             if scope["pid"] is NSNull || scope["pid"] == nil { return }
@@ -89,6 +99,37 @@ struct ComputerHelper {
               app.activationPolicy == .regular, app.bundleIdentifier == bundle,
               app.launchDate?.timeIntervalSince1970 == launched.doubleValue else { throw CompanionError("The approved app changed or restarted. Approve app access again.") }
         if !opening { guard (try expectedPID(p)) == pid.int32Value else { throw CompanionError("This task does not have access to that app.") } }
+    }
+    static func preferredWindows(_ pid: pid_t) -> [PreferredWindow] {
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.3)
+        var ordered: [AXUIElement] = []
+        for key in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            if let value = attribute(root, key), CFGetTypeID(value) == AXUIElementGetTypeID() { ordered.append(value as! AXUIElement) }
+        }
+        ordered += attribute(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        var result: [PreferredWindow] = []
+        for element in ordered {
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(element, &owner) == .success, owner == pid,
+                  (attribute(element, kAXMinimizedAttribute) as? Bool) != true,
+                  let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute),
+                  CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { continue }
+            var origin = CGPoint.zero, dimensions = CGSize.zero
+            guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &dimensions), dimensions.width > 0, dimensions.height > 0 else { continue }
+            result.append(PreferredWindow(bounds: CGRect(origin: origin, size: dimensions), title: attribute(element, kAXTitleAttribute) as? String ?? ""))
+        }
+        return result
+    }
+    static func checkIntervention(_ p: [String: Any]) throws {
+        guard let scope = p["_app_scope"] as? [String: Any], let captured = scope["observed_uptime"] as? Double else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - captured
+        guard elapsed >= 0, elapsed <= 120 else { throw CompanionError("The screen observation expired. Observe again.", code: "observation_stale") }
+        for event in [CGEventType.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel] {
+            if CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: event) < elapsed {
+                throw CompanionError("You interacted with the computer. Observe again before continuing.", code: "observation_stale")
+            }
+        }
     }
     static func visibleWindowBounds(_ pid: pid_t) -> [CGRect] {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -117,7 +158,14 @@ struct ComputerHelper {
         guard let values = raw as? [Any], values.count == 4 else { throw CompanionError("Invalid observed window bounds.") }
         let valuesD = try values.map { try number($0) }, display = CGDisplayBounds(CGMainDisplayID())
         let expected = CGRect(x: valuesD[0] + display.minX, y: valuesD[1] + display.minY, width: valuesD[2], height: valuesD[3])
-        guard expected.width > 0, expected.height > 0, visibleWindowBounds(try expectedPID(p)).contains(expected) else {
+        let pid = try expectedPID(p)
+        let id = scope["observed_window_id"] as? UInt32
+        let rows = id.map { CGWindowListCopyWindowInfo([.optionIncludingWindow], $0) as? [[String: Any]] ?? [] }
+        let sameID = rows.map { $0.contains { row in
+            guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid, let raw = row[kCGWindowBounds as String] as? [String: Any], let bounds = CGRect(dictionaryRepresentation: raw as CFDictionary) else { return false }
+            return WindowSelection.near(bounds, expected)
+        }} ?? true
+        guard expected.width > 0, expected.height > 0, sameID, visibleWindowBounds(pid).contains(where: { WindowSelection.near($0, expected) }) else {
             throw CompanionError("The app window changed since the observation. Observe again before sending input.", code: preflight ? "observation_stale" : nil)
         }
     }
@@ -214,25 +262,50 @@ struct ComputerHelper {
         guard px >= 0, py >= 0, px < b.width, py < b.height else { throw CompanionError("Coordinate is outside the main display.") }
         return CGPoint(x: b.minX + px, y: b.minY + py)
     }
-    static func event(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left) throws {
+    static func event(_ type: CGEventType, _ at: CGPoint, _ p: [String: Any], _ button: CGMouseButton = .left) throws {
+        if let scope = p["_app_scope"] as? [String: Any],
+           let id = scope["observed_window_id"] as? UInt32,
+           let bounds = scope["observed_window_bounds"] as? [Double], bounds.count == 4,
+           let nativeType = NSEvent.EventType(rawValue: UInt(type.rawValue)) {
+            let local = CGPoint(x: at.x - bounds[0], y: bounds[3] - (at.y - bounds[1]))
+            guard let e = NSEvent.mouseEvent(with: nativeType, location: local, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(id), context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)?.cgEvent else {
+                throw CompanionError("Could not construct an app-window input event.")
+            }
+            e.location = at
+            e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(id))
+            e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(id))
+            let appURL = NSRunningApplication(processIdentifier: try expectedPID(p))?.bundleURL
+            let electron = appURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) } ?? false
+            let windowY = electron ? local.y : at.y - bounds[1]
+            guard setWindowLocation(e, at.x - bounds[0], windowY) == 1 else {
+                throw CompanionError("This macOS version cannot route input to an app window.", code: "input_unavailable")
+            }
+            try post(e, p)
+            return
+        }
         guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: button) else { throw CompanionError("Could not construct input event.") }
         e.setIntegerValueField(.mouseEventClickState, value: 1)
-        e.post(tap: .cghidEventTap)
+        try post(e, p)
+    }
+    static func post(_ event: CGEvent, _ p: [String: Any]) throws {
+        if p["_app_scope"] != nil { event.postToPid(try expectedPID(p)) }
+        else { event.post(tap: .cghidEventTap) }
     }
     static func move(_ from: CGPoint, _ to: CGPoint, _ p: [String: Any], _ drag: Bool = false) async throws {
         let bounds = CGDisplayBounds(CGMainDisplayID())
-        if p["_app_scope"] != nil && !drag {
-            try checkFocus(p); try checkScopedPoint(to, p); try event(.mouseMoved, to)
-            try await Task.sleep(nanoseconds: 50_000_000); return
-        }
-        let frames = drag ? 30 : 12
+        let scoped = p["_app_scope"] as? [String: Any]
+        let origin = scoped != nil && !drag ? (AgentCursor.shared.point ?? to) : from
+        let frames = drag ? 30 : 18
         for i in 1...frames {
             try checkFocus(p)
             guard bounds == CGDisplayBounds(CGMainDisplayID()) else { throw CompanionError("Display changed. Observe again.") }
             let t = Double(i) / Double(frames), eased = drag ? t : t*t*(3-2*t)
-            let point = CGPoint(x: from.x + (to.x-from.x)*eased, y: from.y + (to.y-from.y)*eased)
-            try checkScopedPoint(point, p)
-            try event(drag ? .leftMouseDragged : .mouseMoved, point)
+            let point = CGPoint(x: origin.x + (to.x-origin.x)*eased, y: origin.y + (to.y-origin.y)*eased)
+            if drag || i == frames { try checkScopedPoint(point, p) }
+            if let id = scoped?["observed_window_id"] as? Int { AgentCursor.shared.place(point, above: id) }
+            if drag || i == frames || scoped == nil { try event(drag ? .leftMouseDragged : .mouseMoved, point, p) }
             try await Task.sleep(nanoseconds: 12_000_000)
         }
     }
@@ -252,11 +325,11 @@ struct ComputerHelper {
         if let focused = attribute(root, kAXFocusedWindowAttribute) ?? attribute(root, kAXMainWindowAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
             windows.insert(focused as! AXUIElement, at: 0)
         }
-        var queue: [(AXUIElement, Int)] = windows.map { ($0, 0) } + [(root, 0)], index = 0, rows: [[String: Any]] = []
+        var queue: [(AXUIElement, Int)] = windows.isEmpty ? [(root, 0)] : windows.map { ($0, 0) }, index = 0, rows: [[String: Any]] = []
         var visited: [AXUIElement] = []
         var rowBytes = 0, sizeTruncated = false
         let deadline = Date().addingTimeInterval(2)
-        while index < queue.count && index < 500 && Date() < deadline {
+        while index < queue.count && index < 800 && Date() < deadline {
             let (node, depth) = queue[index]; index += 1
             if visited.contains(where: { CFEqual($0, node) }) { continue }
             visited.append(node)
@@ -265,7 +338,8 @@ struct ComputerHelper {
             let role = attribute(node, kAXRoleAttribute) as? String ?? ""
             let subrole = attribute(node, kAXSubroleAttribute) as? String ?? ""
             if subrole == kAXSecureTextFieldSubrole { continue }
-            let title = attribute(node, kAXTitleAttribute) as? String ?? attribute(node, kAXDescriptionAttribute) as? String ?? ""
+            let title = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
+                .compactMap { attribute(node, $0) as? String }.first(where: { !$0.isEmpty }) ?? ""
             var row: [String: Any] = ["role": role, "label": String(title.prefix(300))]
             if let value = attribute(node, kAXValueAttribute) as? String { row["value"] = String(value.prefix(500)) }
             if let position = attribute(node, kAXPositionAttribute), let size = attribute(node, kAXSizeAttribute), CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() {
@@ -280,7 +354,11 @@ struct ComputerHelper {
                 if rowBytes + size > 75_000 { sizeTruncated = true; break }
                 rows.append(row); rowBytes += size
             }
-            if depth < 10, let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] { queue.insert(contentsOf: children.prefix(100).map { ($0, depth+1) }, at: index) }
+            if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement], !children.isEmpty {
+                if depth < 40 { queue.insert(contentsOf: children.prefix(150).map { ($0, depth+1) }, at: index) }
+                else { sizeTruncated = true }
+                if children.count > 150 { sizeTruncated = true }
+            }
         }
         try validateScope(parameters)
         guard front()?.processIdentifier == app.processIdentifier else { throw CompanionError("The foreground app changed during accessibility observation. Observe again.") }
@@ -324,12 +402,16 @@ struct ComputerHelper {
         if action == "open_app" {
             guard let current = front(), !blockedApps.contains(current.bundleIdentifier ?? "") else { throw CompanionError("Complete system authentication locally before opening an app.") }
             guard let id = p["bundle_id"] as? String, !blockedApps.contains(id), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { throw CompanionError("An installed app bundle_id is required.") }
+            let scope = p["_app_scope"] as? [String: Any]
+            let scopedURL = (scope?["app_path"] as? String).map { URL(fileURLWithPath: $0) }
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            guard running.count <= 1 || scopedURL != nil else { throw CompanionError("Multiple running apps share this identifier. Select the intended process.", code: "ambiguous_app") }
             let configuration = NSWorkspace.OpenConfiguration(); configuration.activates = true
-            let app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            let app = try await NSWorkspace.shared.openApplication(at: scopedURL ?? url, configuration: configuration)
             return ["opened": appInfo(app), "verification": "Observe the screen to verify the result."]
         }
         if inputActions.contains(action) || action == "accessibility" || action == "screenshot" { try await restoreTarget(p) }
-        if inputActions.contains(action) { try await waitForStableWindows(p); try await Task.sleep(nanoseconds: 150_000_000); try checkFocus(p); try checkObservedWindow(p) }
+        if inputActions.contains(action) { try checkIntervention(p); try await waitForStableWindows(p); try await Task.sleep(nanoseconds: 150_000_000); try checkFocus(p); try checkObservedWindow(p); try checkIntervention(p) }
         if action == "accessibility" || action == "screenshot" { try checkObservationTarget(p) }
         if action == "accessibility" { return try accessibility(p) }
         if action == "screenshot" {
@@ -353,11 +435,11 @@ struct ComputerHelper {
             if p["_app_scope"] != nil {
                 try validateScope(p)
                 let owned = content.windows.filter { $0.owningApplication?.processID == observedPID && $0.isOnScreen && $0.windowLayer == 0 && $0.frame.width > 1 && $0.frame.height > 1 }
-                // The window server lists windows front-to-back. Selecting an owned window
-                // prevents other apps or the desktop from entering an app-scoped image.
-                let ordered = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-                let ids = ordered.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
-                guard let window = ids.compactMap({ id in owned.first(where: { $0.windowID == id }) }).first else { throw CompanionError("The approved app has no visible window to capture.") }
+                let preferred = preferredWindows(observedPID)
+                let candidates = owned.map { CaptureWindow(id: $0.windowID, bounds: $0.frame, title: $0.title ?? "") }
+                guard let id = WindowSelection.select(candidates, preferred: preferred), let window = owned.first(where: { $0.windowID == id }) else {
+                    throw CompanionError("Could not identify the approved app's content window. Bring its main window into view and observe again.", code: "capture_unavailable")
+                }
                 capturedWindow = window; captureBounds = window.frame
                 filter = SCContentFilter(desktopIndependentWindow: window)
                 config.ignoreShadowsSingleWindow = true
@@ -394,6 +476,7 @@ struct ComputerHelper {
             try data.write(to: URL(fileURLWithPath: path), options: .atomic)
             let originX = captureBounds.minX - bounds.minX, originY = captureBounds.minY - bounds.minY
             return ["display_width": Int(bounds.width), "display_height": Int(bounds.height), "image_width": image.width, "image_height": image.height,
+                    "window_id": capturedWindow?.windowID as Any? ?? NSNull(), "observed_uptime": ProcessInfo.processInfo.systemUptime,
                     "expected_pid": observedPID, "foreground": appInfo(observedApp), "capture_scope": p["_app_scope"] != nil ? "app" : "display",
                     "capture_bounds": [originX, originY, captureBounds.width, captureBounds.height],
                     "image_to_display": ["origin_x": originX, "origin_y": originY, "scale_x": captureBounds.width / Double(image.width), "scale_y": captureBounds.height / Double(image.height)],
@@ -409,15 +492,15 @@ struct ComputerHelper {
             let mouse: CGMouseButton = button == "right" ? .right : button == "middle" ? .center : .left
             let down: CGEventType = button == "right" ? .rightMouseDown : button == "middle" ? .otherMouseDown : .leftMouseDown
             let up: CGEventType = button == "right" ? .rightMouseUp : button == "middle" ? .otherMouseUp : .leftMouseUp
-            try checkFocus(p); try checkObservedWindow(p, preflight: false); try checkScopedPoint(target, p); try event(down, target, mouse)
+            try checkFocus(p); try checkObservedWindow(p, preflight: false); try checkScopedPoint(target, p); AgentCursor.shared.pressed(true); try event(down, target, p, mouse)
             try await Task.sleep(nanoseconds: 40_000_000)
-            try event(up, target, mouse)
+            try event(up, target, p, mouse); AgentCursor.shared.pressed(false)
         } else if action == "drag" {
             let start = try point(p), end = try point(p, "to_x", "to_y")
             try await move(CGEvent(source: nil)?.location ?? start, start, p)
             try checkScopedPoint(start, p); try checkScopedPoint(end, p)
-            try event(.leftMouseDown, start)
-            defer { try? event(.leftMouseUp, CGEvent(source: nil)?.location ?? start) }
+            AgentCursor.shared.pressed(true); try event(.leftMouseDown, start, p)
+            defer { try? event(.leftMouseUp, AgentCursor.shared.point ?? end, p); AgentCursor.shared.pressed(false) }
             try await move(start, end, p, true)
         } else if action == "type" {
             guard let text = p["text"] as? String, text.count <= 4000 else { throw CompanionError("Text must be at most 4000 characters.") }
@@ -428,7 +511,7 @@ struct ComputerHelper {
                 for down in [true, false] {
                     guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { throw CompanionError("Could not construct text event.") }
                     event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
-                    event.post(tap: .cghidEventTap)
+                    try post(event, p)
                 }
             }
         } else if action == "key" {
@@ -445,33 +528,64 @@ struct ComputerHelper {
             }
             for down in [true, false] {
                 guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { throw CompanionError("Could not construct key event.") }
-                e.flags = flags; e.post(tap: .cghidEventTap)
+                e.flags = flags; try post(e, p)
             }
         } else if action == "scroll" {
-            if p["_app_scope"] != nil {
-                guard let location = CGEvent(source: nil)?.location else { throw CompanionError("Pointer location unavailable.") }
-                try checkScopedPoint(location, p)
+            var scrollPoint: CGPoint?
+            if let scope = p["_app_scope"] as? [String: Any], let bounds = scope["observed_window_bounds"] as? [Double], bounds.count == 4 {
+                let display = CGDisplayBounds(CGMainDisplayID())
+                let center = CGPoint(x: display.minX+bounds[0]+bounds[2]/2, y: display.minY+bounds[1]+bounds[3]/2)
+                try checkScopedPoint(center, p); scrollPoint = center
             }
             let amount = try number(p["amount"])
             guard amount.rounded() == amount, abs(amount) <= 20 else { throw CompanionError("Scroll amount must be an integer between -20 and 20.") }
             guard let e = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: Int32(amount), wheel2: 0, wheel3: 0) else { throw CompanionError("Could not construct scroll event.") }
-            e.post(tap: .cghidEventTap)
+            if let scrollPoint { e.location = scrollPoint }
+            try post(e, p)
         }
+        AgentCursor.shared.finish()
         try await Task.sleep(nanoseconds: 80_000_000)
         return ["performed": action, "verification": "Observe the screen again to verify the result."]
     }
-    static func main() async {
+    static func response(_ data: Data) async -> Data {
         do {
-            let data = FileHandle.standardInput.readDataToEndOfFile()
             guard data.count <= 1_000_000, let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CompanionError("Invalid native request.") }
             let result = try await run(request)
-            let encoded = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
-            FileHandle.standardOutput.write(encoded)
+            return try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
         } catch {
+            AgentCursor.shared.hide()
             var result: [String: Any] = ["error": error.localizedDescription]
             if let error = error as? CompanionError, let code = error.code { result["code"] = code; result["performed"] = false }
-            let encoded = try! JSONSerialization.data(withJSONObject: result)
-            FileHandle.standardOutput.write(encoded)
+            return try! JSONSerialization.data(withJSONObject: result)
+        }
+    }
+    static func main() async {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--session") {
+            while let data = await nextFrame() {
+                let result = await response(data)
+                FileHandle.standardOutput.write(result + Data([10]))
+            }
+            AgentCursor.shared.hide()
+        } else {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            FileHandle.standardOutput.write(await response(data))
+        }
+    }
+    nonisolated static func nextFrame() async -> Data? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                var data = Data()
+                while data.count <= 1_000_000 {
+                    let byte = FileHandle.standardInput.readData(ofLength: 1)
+                    if byte.isEmpty { continuation.resume(returning: nil); return }
+                    if byte[0] == 10 { continuation.resume(returning: data); return }
+                    data.append(byte)
+                }
+                // An oversized frame poisons this session. Do not parse its suffix.
+                continuation.resume(returning: nil)
+            }
         }
     }
 }

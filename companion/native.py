@@ -12,12 +12,13 @@ from pathlib import Path
 ACTIONS = ['capabilities','status','scope','request_permissions','apps','open_app','accessibility','screenshot','click','type','key','scroll','drag']
 MAC_SOURCE = Path(__file__).with_name('native_source') / 'ComputerHelper.swift'
 MAC_FOCUS_SOURCE = MAC_SOURCE.with_name('Foreground.c')
+MAC_SWIFT_SOURCES = [MAC_SOURCE, MAC_SOURCE.with_name('WindowSelection.swift'), MAC_SOURCE.with_name('AgentCursor.swift')]
 
 def build_macos_helper(root):
  """Compile owned native source once at a stable, private installation path."""
  root=Path(root).resolve();root.mkdir(mode=0o700,parents=True,exist_ok=True)
  binary=root/'DotCompanionHelper';stamp=root/'source.sha256'
- digest=hashlib.sha256(MAC_SOURCE.read_bytes()+b'\0'+MAC_FOCUS_SOURCE.read_bytes()).hexdigest()
+ digest=hashlib.sha256(b'\0'.join(f.read_bytes() for f in [*MAC_SWIFT_SOURCES, MAC_FOCUS_SOURCE])).hexdigest()
  with (root/'build.lock').open('a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX)
   if binary.is_file() and stamp.is_file() and stamp.read_text()==digest:return binary
@@ -30,7 +31,7 @@ def build_macos_helper(root):
   try:
    focus=subprocess.run(['/usr/bin/xcrun','clang','-c','-O2','-target',target,'-isysroot',sdk.stdout.strip(),str(MAC_FOCUS_SOURCE),'-o',str(focus_object)],capture_output=True,text=True,timeout=30)
    if focus.returncode:raise ValueError('Local foreground helper did not compile: '+focus.stderr[-1800:])
-   proc=subprocess.run([compiler.stdout.strip(),'-parse-as-library','-O','-sdk',sdk.stdout.strip(),'-target',target,str(MAC_SOURCE),str(focus_object),'-o',str(temp),'-module-cache-path',str(root/'module-cache')],capture_output=True,text=True,timeout=90)
+   proc=subprocess.run([compiler.stdout.strip(),'-parse-as-library','-O','-sdk',sdk.stdout.strip(),'-target',target,*[str(f) for f in MAC_SWIFT_SOURCES],str(focus_object),'-o',str(temp),'-module-cache-path',str(root/'module-cache')],capture_output=True,text=True,timeout=90)
    if proc.returncode:raise ValueError('Local computer helper did not compile: '+proc.stderr[-1800:])
    signed=subprocess.run(['/usr/bin/codesign','--force','--sign','-','--identifier','xyz.usedot.companion.helper',str(temp)],capture_output=True,text=True,timeout=15)
    if signed.returncode:raise ValueError('Local computer helper could not be signed.')

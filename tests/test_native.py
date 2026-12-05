@@ -153,4 +153,4 @@ class NativeScopeIntegrationTests(NativeObservationTargetIntegrationTests):
   result=self.call({'action':'validate_point','parameters':{'x':1,'y':1,'_app_scope':{'pid':1,'bundle_id':'com.apple.calculator'}}})
   self.assertIn('requires an approved app scope',result.get('error',''))
   self.assertNotIn('owned_window_bounds',result)
-  self.assertNotIn('validate_point',self.call({'action':'status'})['actions'])
+  self.assertNotIn('validate_point',self.call({'action':'capabilities'})['actions'])

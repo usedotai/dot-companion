@@ -47,6 +47,12 @@ Schedules track execution separately from delivery. Delivery receipts distinguis
 
 ## Extension boundaries
 
-The provider adapters accept compatible Chat Completions and native Ollama protocols. The optional JSON-stdio coding adapter and the separate stdio tool server are documented in [Coding agents](coding-agents.md). Neither can approve its own actions through the bridge.
+The provider adapters accept compatible Chat Completions, native Ollama, Messages, Gemini and stateless Responses protocols. The optional JSON-stdio coding adapter and the separate stdio tool server are documented in [Coding agents](coding-agents.md). Neither can approve its own actions through the bridge.
 
 Selected upstream patterns are recorded in [Third-party notices](../THIRD_PARTY_NOTICES.md), with revision, path, license and purpose. Reference application bundles and assets are not dependencies.
+
+## Platform services
+
+`harness.py` owns bounded external coding sessions and conversation ownership; approval requests return to the ordinary runtime action table. `skills.py` loads explicitly selected local text references with hashes and size limits. Neither grants new tool authority.
+
+`voice.py` provides optional bounded recorded-audio transport for the browser and Telegram. Voice credentials are tied to the configured endpoint. `service.py` creates user login definitions; `credentials.py` supports explicit OS-store migration. `sandbox.py` isolates shell commands in an existing Docker image without a host fallback. The source installer retains versioned Python runtimes and an explicit rollback target. These remain separate boundaries, not one universal sandbox.

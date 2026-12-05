@@ -68,6 +68,14 @@ class StateTests(unittest.TestCase):
         self.assertEqual(model_error(429,retry_after='4').retry_after,4)
         self.assertEqual(model_error(400,'context_length exceeded').code,'context')
 
+    def test_repeat_guard_ignores_changing_observation_tokens(self):
+        guard=RepeatGuard()
+        for i in range(5):
+            guard.check('computer',{'action':'click','parameters':{'x':10,'y':20,'expected_pid':123,'observation_id':str(i)}})
+            guard.check('computer',{'action':'observe','parameters':{'expected_pid':123}})
+        with self.assertRaises(ModelError):
+            guard.check('computer',{'action':'click','parameters':{'x':10,'y':20,'expected_pid':123,'observation_id':'new'}})
+
 
 class AlphaTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp=fixtures.RuntimeTests.asyncSetUp
@@ -274,6 +282,9 @@ class AlphaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_permission_lifecycle_keeps_stale_distinct_from_denied(self):
         tools=self.runtime.tools
+        async def native_fixture(request):
+            return json.loads((await tools.process([], str(self.config.home), json.dumps(request)))["output"])
+        tools.native_request = native_fixture
         def response(state):return {'exit_code':0,'output':json.dumps({'ready':False,'permission_states':{'screen':state,'accessibility':'granted'}})}
         tools.process=AsyncMock(return_value=response('not_determined'))
         self.assertEqual((await tools.computer_status())['permission_states']['screen'],'not_determined')

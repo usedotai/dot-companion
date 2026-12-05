@@ -18,6 +18,7 @@ Use separate state and a dedicated test key. Never copy real conversations, toke
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 node --check companion/static/app.js
+node --check companion/static/platform.js
 node --check companion/static/onboarding.js
 node --check companion/static/character.js
 node tests/test_markdown_table.cjs

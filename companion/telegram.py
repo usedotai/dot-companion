@@ -3,13 +3,25 @@ import hashlib
 import json
 import secrets
 import time
+import re
 from pathlib import Path
 import aiohttp
 from .store import encode
+from .voice import Voice, VoiceError, MAX_AUDIO_BYTES
 
 
 class DeliveryRejected(ValueError):
     pass
+
+
+def utf16_length(value):
+    return len(value.encode('utf-16-le')) // 2
+
+
+def telegram_excerpt(value, limit):
+    """Telegram counts UTF-16 code units, including astral emoji as two."""
+    if utf16_length(value) <= limit: return value
+    return value.encode('utf-16-le')[:(limit - 1) * 2].decode('utf-16-le', errors='ignore') + '…'
 
 
 class Telegram:
@@ -18,6 +30,7 @@ class Telegram:
         self.worker = None
         self.last_error = None
         self.outbox_lock = asyncio.Lock()
+        self.voice = Voice(self.config)
         self.store.run("UPDATE deliveries SET status='unknown',error='Delivery interrupted; confirm in Telegram before retrying.' WHERE status='sending'")
 
     def kv(self, key, default=None):
@@ -35,13 +48,13 @@ class Telegram:
     async def api(self, method, data):
         token = self.config.data['telegram_token']
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
-            async with session.post('https://api.telegram.org/bot' + token + '/' + method, json=data) as r:
+            async with session.post('https://api.telegram.org/bot' + token + '/' + method, json=data, allow_redirects=False) as r:
                 result = await r.json()
                 if not result.get('ok'): raise DeliveryRejected('Telegram rejected the request. Check the bot token and chat access.')
                 return result['result']
 
     async def send(self, chat, text, buttons=None):
-        data = {'chat_id': chat, 'text': text[:4000] or 'No text returned.'}
+        data = {'chat_id': chat, 'text': telegram_excerpt(text, 4000) or 'No text returned.'}
         if buttons: data['reply_markup'] = {'inline_keyboard': buttons}
         return await self.api('sendMessage', data)
 
@@ -49,6 +62,41 @@ class Telegram:
         return [[{'text': 'New chat', 'callback_data': 'cmd:/new'}, {'text': 'Projects', 'callback_data': 'cmd:/projects'}],
                 [{'text': 'Models', 'callback_data': 'cmd:/models'}, {'text': 'Tasks', 'callback_data': 'cmd:/tasks'}],
                 [{'text': 'Memory', 'callback_data': 'cmd:/memory'}, {'text': 'Help', 'callback_data': 'cmd:/help'}]]
+
+    async def download_voice(self, voice):
+        if not isinstance(voice, dict) or not isinstance(voice.get('file_id'), str):
+            raise ValueError('This voice message is unavailable.')
+        if voice.get('file_size', 0) > MAX_AUDIO_BYTES or voice.get('duration', 0) > 120:
+            raise ValueError('Send a voice message shorter than two minutes and 20 MB.')
+        file = await self.api('getFile', {'file_id': voice['file_id']})
+        path = file.get('file_path', '')
+        if not isinstance(path, str) or not re.fullmatch(r'[A-Za-z0-9_./-]+', path) or any(x in {'', '.', '..'} for x in path.split('/')):
+            raise ValueError('Telegram returned an invalid voice file.')
+        if file.get('file_size', 0) > MAX_AUDIO_BYTES:
+            raise ValueError('The voice message exceeds 20 MB.')
+        url = 'https://api.telegram.org/file/bot' + self.config.data['telegram_token'] + '/' + path
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status != 200: raise ValueError('The voice message could not be downloaded.')
+                    audio = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        audio.extend(chunk)
+                        if len(audio) > MAX_AUDIO_BYTES: raise ValueError('The voice message exceeds 20 MB.')
+                    return bytes(audio)
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            raise ValueError('Voice download interrupted. Send the message again.') from None
+
+    async def incoming_voice(self, update, message):
+        if not self.voice.status()['transcription']:
+            raise ValueError('Enable voice and choose a transcription model in Companion first.')
+        key = 'voice-transcript:' + str(update['update_id'])
+        cached = self.kv(key)
+        if cached is not None: return cached
+        audio = await self.download_voice(message['voice'])
+        result = await self.voice.transcribe(audio, 'telegram.ogg', message['voice'].get('mime_type', 'audio/ogg'))
+        self.put(key, result['text'])
+        return result['text']
 
     async def handle(self, update):
         callback = update.get('callback_query')
@@ -69,6 +117,14 @@ class Telegram:
             await self.send(chat, 'Connected to Dot.', self.menu()); return
         if owner['user_id'] != user_id: return
         room = owner['room']
+        if not callback and msg.get('voice'):
+            # A replayed update must not trigger another paid transcription.
+            if self.store.one('SELECT value FROM kv WHERE key=?', ('incoming:telegram:' + str(update['update_id']),)):
+                return
+            text = await self.incoming_voice(update, msg)
+            self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
+            self.store.run('DELETE FROM kv WHERE key=?', ('tg:voice-transcript:' + str(update['update_id']),))
+            return
         if callback:
             await self.api('answerCallbackQuery', {'callback_query_id': callback['id']})
             if text.startswith('answer:'):
@@ -90,7 +146,15 @@ class Telegram:
                 await self.api('deleteMessage', {'chat_id': chat, 'message_id': msg['message_id']}); return
             text = text.removeprefix('cmd:')
         if text in {'/start', '/menu', '/help'}:
-            await self.send(chat, 'Send a task, or choose below.\n/new · /project name · /projects · /use id\n/models · /model id · /tasks · /cancel id\n/steer message · /compact · /memory\n/answer text · /resume id', self.menu())
+            await self.send(chat, 'Send a task, or choose below.\n/new · /project name · /projects · /use id\n/models · /model id · /tasks · /cancel id\n/steer message · /compact · /memory\n/answer text · /resume id · /voice', self.menu())
+        elif text == '/voice':
+            await self.send(chat, 'Spoken replies are ' + ('on.' if self.kv('spoken:' + chat, False) else 'off.'),
+                            [[{'text': 'Turn on', 'callback_data': 'cmd:/voice on'}, {'text': 'Turn off', 'callback_data': 'cmd:/voice off'}]])
+        elif text in {'/voice on', '/voice off'}:
+            if text == '/voice on' and not self.voice.status()['speech']:
+                raise ValueError('Enable voice and choose a speech model in Companion first.')
+            self.put('spoken:' + chat, text == '/voice on')
+            await self.send(chat, 'Spoken replies ' + ('on.' if text == '/voice on' else 'off.'), self.menu())
         elif text == '/new' or text.startswith('/project '):
             name = text[9:].strip() if text.startswith('/project ') else 'New chat'
             if not name or len(name) > 80 or any(c in name for c in '/\\\x00') or name in {'.', '..'}: raise ValueError('Use a short project name')
@@ -156,9 +220,19 @@ class Telegram:
         form = aiohttp.FormData(); form.add_field('chat_id', chat)
         form.add_field('document', text.encode(), filename='response.md', content_type='text/markdown')
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
-            async with session.post('https://api.telegram.org/bot' + self.config.data['telegram_token'] + '/sendDocument', data=form) as r:
+            async with session.post('https://api.telegram.org/bot' + self.config.data['telegram_token'] + '/sendDocument', data=form, allow_redirects=False) as r:
                 result = await r.json()
                 if not result.get('ok'): raise DeliveryRejected('Telegram rejected the document')
+                return result['result']
+
+    async def audio(self, chat, payload):
+        form = aiohttp.FormData()
+        form.add_field('chat_id', chat)
+        form.add_field('audio', payload['audio'], filename='reply.mp3', content_type='audio/mpeg')
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
+            async with session.post('https://api.telegram.org/bot' + self.config.data['telegram_token'] + '/sendAudio', data=form, allow_redirects=False) as response:
+                result = await response.json()
+                if not result.get('ok'): raise DeliveryRejected('Telegram rejected the audio reply.')
                 return result['result']
 
     async def upload(self, chat, path, name, photo=False):
@@ -172,7 +246,7 @@ class Telegram:
             form.add_field('chat_id', chat)
             form.add_field(field, file, filename=Path(name).name)
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
-                async with session.post('https://api.telegram.org/bot'+self.config.data['telegram_token']+'/send'+field.title(), data=form) as response:
+                async with session.post('https://api.telegram.org/bot'+self.config.data['telegram_token']+'/send'+field.title(), data=form, allow_redirects=False) as response:
                     result = await response.json()
                     if not result.get('ok'): raise DeliveryRejected('Telegram rejected the attachment')
                     return result['result']
@@ -182,7 +256,16 @@ class Telegram:
         if kind == 'assistant.final':
             text = data['text']
             if not text.strip(): return {}
-            return await self.document(chat, text) if len(text)>3500 or '```' in text else await self.send(chat, text)
+            if utf16_length(text) > 3500 or '```' in text:
+                return await self.document(chat, text)
+            if self.kv('spoken:' + chat, False):
+                try:
+                    speech = await self.voice.speak(text)
+                except VoiceError as error:
+                    # Speech generation has not sent a Telegram message. Text is safe here.
+                    return await self.send(chat, text + '\n\n' + str(error), self.menu())
+                return await self.audio(chat, speech)
+            return await self.send(chat, text, self.menu())
         if kind in {'approval', 'question'}:
             action = self.store.one('SELECT status FROM actions WHERE id=?', (data['id'],))
             if not action or action['status'] != 'pending': return {}
@@ -200,6 +283,15 @@ class Telegram:
                       'gmail_send':'Send email to '+str(args.get('to',''))+'\n'+str(args.get('subject','')),
                       'computer':'Use '+str((args.get('parameters') or {}).get('bundle_id') or 'the approved app'),
                       'browser':'Use the browser', 'schedule':'Schedule this task', 'memory_save':'Remember '+str(args.get('key','this'))}
+            if data['name'] == 'harness_action':
+                agent = 'Claude Code' if args.get('agent') == 'claude' else 'Codex'
+                details = args.get('command') or args.get('tool') or 'Change project files'
+                # Include the exact subordinate action, not an unexplained broad grant.
+                full = agent + ' requests approval:\n' + str(details) + '\n' + json.dumps({k:v for k,v in args.items() if k not in {'agent','command','tool'}}, ensure_ascii=False)
+                if len(full) > 2800:
+                    return await self.send(chat, 'Review this coding action in Companion. Its full details are too long for Telegram.')
+                labels['harness_action'] = full
+            labels['harness'] = 'Start this coding task?'
             text = labels.get(data['name'], data['name'].replace('_',' ').capitalize())
             detail = args.get('content') or args.get('body') or args.get('task') or args.get('value') or ''
             if detail: text += '\n\n' + str(detail)

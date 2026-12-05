@@ -1,8 +1,34 @@
-# Verification status
+# Verification
+
+## December 5 platform candidate
+
+Verified locally on an Apple Silicon Mac with Python 3.13.2. This candidate is separate from the retained earlier preview.
+
+| Area | Evidence and result |
+| --- | --- |
+| Automated suite | 285 Python tests passed, including compiled native scope guards, provider streams, approvals, cancellation, skills, voice and delivery fixtures. No skips in the final run. |
+| Frontend | JavaScript syntax checks and the repository's Node regression tests passed. |
+| Live model | Dot/Kimi completed onboarding and a skill-list/read task. Stored tool results confirm both skill operations completed. |
+| UI | Onboarding, named coding-agent selection, skills setup, voice form and conversation inspected visually. The voice form and conversation were also inspected at 390 px width. |
+| Installation | The source installer created an isolated runtime, a second installation switched versions, and rollback restored the prior launcher. |
+| Background service | A task-owned macOS LaunchAgent started a fresh local server, returned HTTP 200 and was removed. Its private test state was preserved. |
+| Command isolation | A real Docker invocation wrote a bounded result in the selected workspace with network disabled. It used an existing image; no image was downloaded. |
+| Coding CLI | Independent no-inference Codex handshake verified read-only sandbox and untrusted approval policy. Claude 2.1.114 lacked fail-closed hooks and stays blocked. A task-local 2.1.337 handshake advertised both required hook capabilities; no inference was started. |
+| Credentials | Mock OS-store tests cover verified migration, reload, secret redaction and failed-write preservation. No live Keychain migration was performed on the user's existing state. |
+| Voice and Telegram | Authenticated audio routes, format/size bounds, private-chat ownership, native attachments and recovery have local fixtures. No live bot or microphone round trip in this run. |
+
+Native Anthropic, Gemini and Responses adapters are protocol-tested against local HTTP fixtures, not paid live-provider acceptance. Ollama and LM Studio still need a real local-model quality run. Windows service XML and Linux units are fixture-tested, not OS acceptance tests. No automatic public update feed, consumer installer or public release was activated.
+
+The full external coding workflow needs acceptance with a compatible installed CLI and its account. A successful handshake is not evidence that a coding project completed. Recorded dictation and buffered speech are not realtime voice chat.
+
+## Earlier local alpha acceptance
+
+The following records describe the earlier run, not new checks performed for every platform addition.
+
 
 This is a private source alpha, not a claim that every model, operating system or integration is production-ready.
 
-## Local acceptance, 4 December 2026
+### Local acceptance, 4 December 2026
 
 | Area | Evidence and scope |
 | --- | --- |
@@ -23,7 +49,7 @@ This is a private source alpha, not a claim that every model, operating system o
 
 Regression checks distinguish a paused rescheduled reminder from an old completed occurrence. Delayed permission results cannot reopen a closed dialog or replace a newer one. A successful compilation alone is not counted as UI acceptance.
 
-## Fixture-tested or still limited
+### Earlier limitations
 
 - Telegram and Gmail: protocol, pairing, approvals and delivery recovery fixtures. Live account acceptance is still required.
 - Ollama and LM Studio: adapter/protocol coverage, without a live local-model quality run on this Mac.

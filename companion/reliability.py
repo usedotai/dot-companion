@@ -44,6 +44,9 @@ class RepeatGuard:
             return None
         if name == 'browser' and args.get('action') in {'inspect', 'screenshot', 'status'}:
             return None
+        if name == 'computer' and isinstance(args.get('parameters'), dict):
+            args = {**args, 'parameters': {key: value for key, value in args['parameters'].items()
+                                           if key != 'observation_id'}}
         signature = json.dumps([name, args], sort_keys=True, separators=(',', ':'))
         self.count = self.count + 1 if signature == self.last else 1
         self.last = signature

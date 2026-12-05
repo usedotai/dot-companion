@@ -16,3 +16,11 @@ Execution and delivery are separate. A completed task can have a failed Telegram
 Companion writes a per-destination receipt before sending. A confirmed rejection appears as Not delivered and can be retried from Connections. A timeout, disconnect or crash after sending starts is Delivery unconfirmed. Check Telegram before requesting a new message. It is not automatically replayed because Telegram may already have accepted it.
 
 This policy avoids blind duplicate delivery, not all lost messages. Interactive command acknowledgments and pairing replies are not a durable queue. This alpha's delivery and pairing tests use fixtures; test your own bot before relying on remote control.
+
+## Voice messages
+
+Configure a compatible speech provider in Companion's Voice connection. Send a voice message in your paired private chat to submit a spoken task. Messages must be shorter than two minutes and 20 MB. Only the paired user can trigger a download or transcription. Replayed updates reuse accepted work rather than submitting it twice.
+
+Use `/voice on` to hear short replies as MP3 audio, `/voice off` to return to text, or `/voice` for inline controls. Code and long replies stay documents. Normal text replies include the navigation menu so you can switch tasks or models without sending `/menu` again.
+
+Voice is optional and may use provider credits. See [Voice](voice.md) for supported endpoint formats, privacy boundaries and current limitations.

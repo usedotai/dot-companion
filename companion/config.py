@@ -13,8 +13,11 @@ DEFAULTS = {
     "gmail_tokens": {}, "browser_enabled": False, "computer_enabled": False,
     "computer_command": [], "harness_command": [], "voice_url": "",
     "voice_model": "", "transcription_model": "",
+    "voice_enabled": False, "voice_api_key": "", "voice_name": "alloy",
+    "skills_dirs": [], "harness_kind": "custom",
+    "command_sandbox": "host", "sandbox_image": "alpine:3.21", "sandbox_network": False,
 }
-SECRETS = {"api_key", "search_key", "telegram_token", "google_client_secret", "gmail_tokens", "local_token"}
+SECRETS = {"api_key", "search_key", "telegram_token", "google_client_secret", "gmail_tokens", "local_token", "voice_api_key"}
 
 
 class Config:
@@ -24,18 +27,40 @@ class Config:
         os.chmod(self.home, 0o700)
         self.path = self.home / "config.json"
         self.data = {**DEFAULTS, **(json.loads(self.path.read_text()) if self.path.exists() else {})}
+        self._secret_snapshot = None
+        if self.data.get('_credential_revision'):
+            from .credentials import read
+            loaded = read(self.home, self.data['_credential_revision'])
+            if not SECRETS.issubset(loaded) or not isinstance(loaded.get('local_token'), str) or not loaded['local_token']:
+                raise ValueError('Stored credentials are incomplete. Restore the credential snapshot before continuing.')
+            self.data.update({k:v for k,v in loaded.items() if k in SECRETS})
+            self._secret_snapshot = {k:self.data.get(k) for k in SECRETS}
         self.data.setdefault("local_token", secrets.token_urlsafe(32))
         self.save()
 
     def save(self):
+        saved = self.data.copy()
+        if saved.get('_credential_revision'):
+            from .credentials import write
+            values = {k:self.data.get(k) for k in SECRETS}
+            if values != self._secret_snapshot:
+                revision = secrets.token_hex(16)
+                write(self.home, revision, values)
+                saved['_credential_revision'] = revision
+            saved = {k:v for k,v in saved.items() if k not in SECRETS}
         path = self.path.with_suffix(".tmp")
         fd = os.open(path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "w") as f:
-            json.dump(self.data, f, indent=2)
+            json.dump(saved, f, indent=2)
         os.replace(path, self.path)
+        if saved.get('_credential_revision'):
+            self.data['_credential_revision'] = saved['_credential_revision']
+            self._secret_snapshot = {k:self.data.get(k) for k in SECRETS}
 
     def public(self):
-        return {**{k: v for k, v in self.data.items() if k not in SECRETS},
+        return {**{k: v for k, v in self.data.items() if k not in SECRETS and not k.startswith('_')},
+                "credential_store": "os" if self.data.get('_credential_revision') else "file",
+                "voice_api_key_saved": bool(self.data.get('voice_api_key')),
                 "connected": model_configured(self.data), "api_configured": model_configured(self.data),
                 "api_key_saved": bool(self.data['api_key']),
                 "search_key_saved": bool(self.data['search_key']),
@@ -73,8 +98,15 @@ class Config:
             proposed['search_key'] = ''
         if 'base_url' in values:
             proposed['base_url'] = endpoint(proposed['base_url'])
-        if proposed['api_protocol'] not in {'chat_completions', 'ollama'}:
+        if proposed['api_protocol'] not in {'chat_completions', 'ollama', 'anthropic', 'gemini', 'responses'}:
             raise ValueError('Choose a supported API protocol')
+        if proposed['command_sandbox'] not in {'host','docker'}: raise ValueError('Choose Host or Docker')
+        if proposed['harness_kind'] not in {'custom','codex','claude'}: raise ValueError('Choose a supported coding agent')
+        if len(proposed['skills_dirs']) > 8 or any(not isinstance(p,str) or not p.strip() or not Path(p).expanduser().is_absolute() for p in proposed['skills_dirs']):
+            raise ValueError('Choose up to eight absolute skill directories')
+        if proposed.get('voice_url'): proposed['voice_url'] = endpoint(proposed['voice_url'])
+        if proposed.get('voice_url') != self.data.get('voice_url'):
+            proposed['voice_api_key'] = values.get('voice_api_key', '').strip()
         if proposed['api_protocol'] == 'ollama' and proposed['base_url'].rstrip('/').endswith('/v1'):
             raise ValueError('Use the Ollama server URL without /v1')
         route_changed = any(proposed[k] != self.data[k] for k in ('base_url', 'api_protocol'))
@@ -87,5 +119,17 @@ class Config:
 
     def update(self, values):
         proposed = self.proposed(values)
+        old = self.data
         self.data = proposed
-        self.save()
+        try: self.save()
+        except Exception:
+            self.data = old
+            raise
+
+    def secure_credentials(self):
+        if self.data.get('_credential_revision'): return
+        self.data['_credential_revision'] = 'pending'
+        try: self.save()
+        except Exception:
+            self.data.pop('_credential_revision', None)
+            raise

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0a5 · local candidate
+
+- Native Messages, Gemini and Responses model protocols alongside compatible endpoints and Ollama.
+- Supervised coding sessions and explicitly trusted local skills.
+- Telegram voice messages, optional spoken replies and browser dictation.
+- Versioned source installation, rollback and user login service definitions.
+- Optional OS credential storage and Docker command isolation.
+- Expanded diagnostics, setup controls and product documentation.
+
+This candidate is not a public release. See the verification matrix for live versus fixture coverage.
+
 ## Unreleased
 
 Local visual-audit fixes. Not published.

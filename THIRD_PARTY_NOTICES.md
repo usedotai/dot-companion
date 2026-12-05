@@ -23,3 +23,7 @@ The dependency lock records versions used in validation. Packages retain their o
 ## Artwork and UI
 
 See `docs/assets.md` and `docs/asset-manifest.json`. No extracted reference-app bundle, character renderer, font, logo or account state is included. Layout observations informed earlier development; the alpha retains Dot-authored HTML/CSS and its own character illustrations. A source-derived onboarding motion calculation was replaced with an original three-keyframe animation. This is a technical provenance review, not a legal opinion about visual similarity or exclusive rights in generated artwork.
+
+## December 2026 platform work
+
+Background operation, bounded local skills and persistent external-agent sessions were independently implemented after reviewing OpenClaw's [skills](https://docs.openclaw.ai/tools/skills), [ACP agents](https://docs.openclaw.ai/tools/acp-agents) and [sandboxing](https://docs.openclaw.ai/gateway/sandboxing) documentation. These additions do not vendor OpenClaw code or require its runtime. The earlier pinned adaptations and their license remain listed above. Provider wire formats and coding-agent protocol references are documented in the corresponding guides.

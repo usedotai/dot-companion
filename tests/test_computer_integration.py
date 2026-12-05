@@ -17,6 +17,9 @@ class ComputerIntegrationTests(unittest.IsolatedAsyncioTestCase):
  async def asyncSetUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.config=Config(Path(self.tmp.name)/'state')
   self.store=Store(self.config.home/'companion.sqlite');self.runtime=Runtime(self.config,self.store,ScriptModel([]))
+  async def native_fixture(request):
+   return json.loads((await self.runtime.tools.process([], str(self.config.home), json.dumps(request)))["output"])
+  self.runtime.tools.native_request = native_fixture
   self.root=self.config.home/'artifacts';self.root.mkdir(exist_ok=True)
  async def asyncTearDown(self):
   await self.runtime.close();self.store.close();self.tmp.cleanup()

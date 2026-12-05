@@ -14,6 +14,8 @@ For a bounded first task, ask: “Open Calculator and calculate 7 × 8.” Revie
 
 Screenshots enter model context. Each native input requires a fresh, single-use observation for the task and app. Capture failure never substitutes an older image. A failed capture after input does not justify repeating that input.
 
-Limits: main display, one captured app window at a time, system pointer, no OS sandbox. Separate popovers may require a new observation. Move the pointer to a screen corner to stop input. No permission bypass or permanent-grant guarantee is provided.
+App-scoped input runs through a persistent helper over private anonymous pipes. Capture selects the app's focused or main window and records its identity and geometry. Dot renders a separate coral pointer and sends window-targeted events to the approved process. It does not move your normal pointer for these scoped mouse actions. A changed window or intervening keyboard, click or scroll requires a new observation. Cancellation closes the helper without replaying an uncertain action.
+
+Limits: macOS 14 or newer, main display, one captured app window at a time, foreground activation and no OS sandbox. Separate popovers may require a new observation. This is not a guarantee of background control for every app. App-window mouse coordinates use an optional macOS WindowServer entry point; if unavailable, input fails rather than falling back to global clicks. Explicit unscoped actions and the other-platform adapter still use the system pointer. Move the pointer to a screen corner to stop input. No permission bypass or permanent-grant guarantee is provided.
 
 Other platforms have an optional basic adapter, but it is not equivalent to the tested macOS helper. See [Troubleshooting](troubleshooting.md).

@@ -9,3 +9,5 @@ prune companion/static/reference-local
 prune .runtime
 prune .venv
 prune output
+
+recursive-include examples *.md

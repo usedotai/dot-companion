@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dot-companion"
-version = "0.1.0a4"
+version = "0.1.0a5"
 description = "A persistent, self-hosted personal agent"
 readme = "README.md"
 license = "MIT"
@@ -15,6 +15,7 @@ dependencies = ["aiohttp>=3.11,<4"]
 [project.optional-dependencies]
 browser = ["playwright>=1.49,<2"]
 computer = ["pyautogui>=0.9.54,<1"]
+secure = ["keyring>=25,<26"]
 
 [project.scripts]
 dot-companion = "companion.server:main"
