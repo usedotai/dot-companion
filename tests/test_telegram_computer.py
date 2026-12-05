@@ -2,7 +2,8 @@ import asyncio
 import json
 import struct
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
 import unittest
 import test_runtime as fixtures
 from test_runtime import call
@@ -64,6 +65,9 @@ class TelegramComputerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_screenshot_needs_approval_and_delivers_photo_once(self):
         self.config.data['computer_enabled'] = True
+        # Exercise the mocked macOS contract on every CI host. Identity validation
+        # and approval checks stay real; only native capability availability is simulated.
+        self.enterContext(patch.object(self.runtime.computer_grants, 'enabled', return_value=True))
         async def capture(request):
             p = self.png(request['task_id'])
             return {'artifact':'/artifacts/'+p.name}
@@ -103,6 +107,9 @@ class TelegramComputerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_time_targeted_capture_pins_app_without_granting_input(self):
         self.config.data['computer_enabled'] = True
+        # Exercise the mocked macOS contract on every CI host. Identity validation
+        # and approval checks stay real; only native capability availability is simulated.
+        self.enterContext(patch.object(self.runtime.computer_grants, 'enabled', return_value=True))
         ident = self.store.task(self.room, 'capture Chrome', 'test')
         room = self.store.one('SELECT * FROM rooms WHERE id=?', (self.room,))
         identity = {'bundle_id':'com.google.Chrome', 'pid':123, 'launch_time':1}
@@ -116,6 +123,15 @@ class TelegramComputerTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.tools.native_request.return_value = None
         with self.assertRaisesRegex(ValueError, 'could not be verified'):
             await self.runtime.tools.execute('computer', args, {'id':ident}, room)
+
+    async def test_native_scope_stays_unavailable_on_unsupported_platform(self):
+        self.config.data['computer_enabled'] = True
+        self.runtime.tools.native_request = AsyncMock()
+        with patch('companion.computer_scope.sys', SimpleNamespace(platform='linux')):
+            self.assertFalse(self.runtime.computer_grants.enabled())
+            identity = await self.runtime.computer_grants.identity({'action':'screenshot','parameters':{'expected_pid':123}})
+        self.assertIsNone(identity)
+        self.runtime.tools.native_request.assert_not_awaited()
 
     async def test_capture_path_is_bound_to_task_and_not_symlink(self):
         ident=self.store.task(self.room,'capture','test');room=self.store.one('SELECT * FROM rooms WHERE id=?',(self.room,));task={'id':ident}

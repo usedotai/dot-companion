@@ -6,7 +6,7 @@ The first public source alpha targets macOS. Automated checks and live acceptanc
 
 | Check | Result |
 | --- | --- |
-| Python | 451 tests passed on macOS with the compiled native rejection fixture enabled. |
+| Python | 452 tests passed on macOS with the compiled native rejection fixture enabled. |
 | Frontend | All 11 Node fixture files passed. All shipped JavaScript passed syntax checks. |
 | Browser | Real Chrome fixtures exercised element references, redirects, tabs, human handoff and cancellation. |
 | Live model | Dot/Kimi created a weekday reminder with the correct timezone and saved a reusable workflow after its instructions were reviewed and approved. |
