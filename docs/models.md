@@ -58,3 +58,17 @@ Reference API contracts: [Messages streaming](https://platform.claude.com/docs/e
 The Dot route has a bounded live check. The native Ollama adapter has HTTP protocol tests covering discovery, text, thinking, tool-result replay, image conversion, capability rejection, interrupted streams and cancellation. Ollama and LM Studio are not installed on the development Mac, so these changes do not claim a live local-model quality benchmark. Other compatible hosted providers need their own credentials for live verification.
 
 Messages, Gemini and Responses adapters have local HTTP fixture coverage for streamed text, reasoning/signature replay, tool calls/results, images, discovery, failure classification, interrupted streams and cancellation. No live paid requests were made for these three adapters. Their live model quality and account-specific compatibility remain unverified.
+
+## Reasoning controls
+
+In **Model connection**, use **Find models** to refresh the selected provider's catalog. The Reasoning control offers only levels explicitly listed by that model in `supported_reasoning_efforts` or `reasoning_efforts`. A generic `reasoning` capability alone does not establish which levels work.
+
+The alpha applies these controls to Chat Completions endpoints. If the catalog declares the structured `reasoning` parameter, Companion sends `{ "reasoning": { "effort": "high" } }`; otherwise it uses the standard `reasoning_effort` parameter. Before generation, the selected level is checked again against the endpoint's catalog. Unsupported settings stop with an actionable error rather than falling back or silently changing the model.
+
+**Provider default** sends no effort override. Native Messages, Gemini, Responses and Ollama remain on provider defaults in this alpha. Their streamed reasoning output is separate from selecting an effort level. No capabilities are inferred from a model's name. Changing the model or endpoint resets an uncarried preference to Default; saved connections retain an explicitly selected preference.
+
+Ollama `/api/show` metadata is cached in memory for up to 60 seconds, with a 32-entry limit. Keys separate endpoint, protocol, credential and model. Concurrent checks share a read; failures are not cached. **Find models** invalidates that connection's metadata. The cache keeps capability names and context limits, not prompts, templates or generated responses. No model is downloaded or replaced automatically.
+
+## Reported usage
+
+Settings → General → Usage lists the latest 100 model requests, their completion status and elapsed time. Token counters appear only when the provider supplies them. A missing counter is unknown, not zero. Cached-token fields are preserved when supplied; provider accounting conventions differ. This is not a credit balance, cost estimate or invoice. Search, speech and other service charges are not included in this model-request view.

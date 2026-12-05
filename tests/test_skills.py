@@ -49,6 +49,7 @@ class SkillsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             registry.resource(ident, '../secret')
         (self.skill / 'example.txt').write_text('hello')
+        registry.discover()
         self.assertEqual(registry.resource(ident, 'example.txt')['text'], 'hello')
 
     def test_oversize_and_invalid_utf8_skipped(self):

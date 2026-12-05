@@ -5,7 +5,7 @@ function choiceField(form,label,name,value,options){
 function platformEditor(title,build){
  const form=el('form',undefined,'settings-editor'),error=el('p','','settings-error');error.setAttribute('role','alert');
  const values=build(form),save=el('button','Save','primary');save.type='submit';const actions=el('div',undefined,'settings-editor-actions');actions.append(save);form.append(error,actions);
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;error.textContent='';try{await api('settings',values());$('#modal').close();await refresh()}catch(e){error.textContent=e.message}finally{save.disabled=false}};
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;error.textContent='';const current=()=>form.isConnected&&$('#modal').open;try{await api('settings',values());const owned=current();if(owned)$('#modal').close();await refresh({preservePage:!owned})}catch(e){if(current())error.textContent=e.message;}finally{save.disabled=false}};
  settingsDialog(title,[form]);
 }
 function showCodingAgent(){platformEditor('Coding agent',form=>{
@@ -24,7 +24,8 @@ function showExecution(){platformEditor('Command isolation',form=>{
  const c=state.config,mode=choiceField(form,'Run commands in','command_sandbox',c.command_sandbox||'host',[['host','This computer'],['docker','Docker sandbox']]);
  const image=field(form,'Container image','sandbox_image',c.sandbox_image||'alpine:3.21');
  const net=choiceField(form,'Container network','sandbox_network',String(!!c.sandbox_network),[['false','Off'],['true','On']]);
- form.append(el('p','Docker mounts the selected project only. Install the image first. App control and external agents use their own boundaries.','connection-hint'));
+ const info=el('p','Docker mounts the selected project only. Install the image first. App control and external agents use their own boundaries.','connection-hint');form.append(info);
+ const sync=()=>{const hidden=mode.value!=='docker';image.parentElement.hidden=hidden;net.closest('.field').hidden=hidden;info.hidden=hidden};mode.onchange=sync;sync();
  return ()=>({command_sandbox:mode.value,sandbox_image:image.value.trim(),sandbox_network:net.value==='true'});
 })}
 function showVoice(){platformEditor('Voice',form=>{

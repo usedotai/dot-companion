@@ -5,7 +5,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-VERSION = 1
+VERSION = 2
 
 
 def migrate(db, path):
@@ -44,5 +44,35 @@ def migrate(db, path):
           source TEXT, revision INTEGER, operation TEXT, created REAL);
         CREATE TABLE IF NOT EXISTS task_policies(task TEXT PRIMARY KEY, tools TEXT NOT NULL);
         PRAGMA user_version=1;
+        COMMIT;
+    ''')
+    db.executescript('''
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT REFERENCES rooms(id),task TEXT,body TEXT,created REAL);
+        CREATE VIRTUAL TABLE IF NOT EXISTS conversation_index USING fts5(text, tokenize='unicode61');
+        CREATE TRIGGER IF NOT EXISTS conversation_insert AFTER INSERT ON messages BEGIN
+          INSERT INTO conversation_index(rowid,text)
+          SELECT new.id,json_extract(new.body,'$.content')
+          WHERE json_valid(new.body) AND json_extract(new.body,'$.role') IN ('user','assistant')
+            AND json_type(new.body,'$.content')='text'
+            AND COALESCE(json_array_length(new.body,'$.tool_calls'),0)=0;
+        END;
+        CREATE TRIGGER IF NOT EXISTS conversation_delete AFTER DELETE ON messages BEGIN
+          DELETE FROM conversation_index WHERE rowid=old.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS conversation_update AFTER UPDATE ON messages BEGIN
+          DELETE FROM conversation_index WHERE rowid=old.id;
+          INSERT INTO conversation_index(rowid,text)
+          SELECT new.id,json_extract(new.body,'$.content')
+          WHERE json_valid(new.body) AND json_extract(new.body,'$.role') IN ('user','assistant')
+            AND json_type(new.body,'$.content')='text'
+            AND COALESCE(json_array_length(new.body,'$.tool_calls'),0)=0;
+        END;
+        INSERT INTO conversation_index(rowid,text)
+          SELECT id,json_extract(body,'$.content') FROM messages
+          WHERE json_valid(body) AND json_extract(body,'$.role') IN ('user','assistant')
+            AND json_type(body,'$.content')='text'
+            AND COALESCE(json_array_length(body,'$.tool_calls'),0)=0;
+        PRAGMA user_version=2;
         COMMIT;
     ''')

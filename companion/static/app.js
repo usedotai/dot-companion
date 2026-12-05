@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const el = (tag, text, cls) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-let state={},room=null,page='chat',source,live=new Map(),eventCursor=0,modelCache=[],historyRender=0,replyTo=null,sending=false;
+let state={},room=null,page='chat',source,live=new Map(),eventCursor=0,modelCache=[],historyRender=0,replyTo=null,sending=false,steering=false;
 const replyDrafts=new Map();
 let profileOpen=false,historyCache=[],historyRoomRendered=null,olderCursor=null,loadingOlder=false;
 async function api(path,body,method){const r=await fetch('/api/'+path,{method:method||(body?'POST':'GET'),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});let d;try{d=await r.json()}catch{throw Error(await Promise.resolve(r.status===401?'Open the local launch link to unlock Companion.':'Request failed'))}if(!r.ok)throw Error(d.error||'Request failed');return d}
@@ -11,7 +11,7 @@ function renderNav(){const r=(state.rooms||[]).find(x=>x.id===room);$('#room-tit
 async function openCompanion(){const d=await api('companion',{});await refresh();await selectRoom(d.id)}
 
 function activeTask(){return state.tasks?.find(t=>t.room===room&&['running','waiting'].includes(t.status))}
-function renderControls(){const t=activeTask();$('#stop').hidden=!t;$('#steer').hidden=!t;$('#send').title=t?'Queue message':'Send message';$('#send').disabled=sending||!$('#input').value.trim();const q=(state.tasks||[]).filter(t=>t.room===room&&t.status==='queued');$('#queue').textContent=q.length?`${q.length} message${q.length>1?'s':''} queued`:''}
+function renderControls(){const t=activeTask();$('#stop').hidden=!t;$('#steer').hidden=!t;$('#steer').disabled=steering||!$('#input').value.trim();$('#send').title=t?'Queue message':'Send message';$('#send').disabled=sending||!$('#input').value.trim();const q=(state.tasks||[]).filter(t=>t.room===room&&t.status==='queued');$('#queue').textContent=q.length?`${q.length} message${q.length>1?'s':''} queued`:''}
 async function selectRoom(id){await clearReply(false);if(room!==id){historyCache=[];olderCursor=null;historyRoomRendered=null}room=id;page='chat';localStorage.setItem('companion-room',id||'');closeMenus();document.body.classList.remove('in-page');$('#page').hidden=true;$('#chat').hidden=false;$('#composer-area').hidden=false;document.body.classList.remove('sidebar-open');await refresh();await renderHistory();renderRequests();renderControls()}
 function richMessage(text,role){const box=el('div',undefined,'message '+role);if(role==='user'){const match=text.match(/^Replying to ([^\n]+):\n((?:>[^\n]*\n)+)\n([\s\S]*)$/);if(match){const quote=el('blockquote');quote.append(el('strong',match[1]),richMessage(match[2].replace(/^> ?/gm,'').trim(),'assistant'));box.append(quote,el('span',match[3]));}else box.textContent=text;return box}let code=null,list=null;const inline=(node,line)=>{for(const part of line.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g)){if(part.startsWith('**')&&part.endsWith('**'))node.append(el('strong',part.slice(2,-2)));else if(part.startsWith('`')&&part.endsWith('`'))node.append(el('code',part.slice(1,-1)));else if(part.startsWith('*')&&part.endsWith('*'))node.append(el('em',part.slice(1,-1)));else if(/^\[[^\]]+\]\(https?:\/\//.test(part)){const m=part.match(/^\[([^\]]+)\]\(([^)]+)\)$/),a=el('a',m[1]);a.href=m[2];a.target='_blank';a.rel='noopener noreferrer';node.append(a)}else node.append(document.createTextNode(part))}};const lines=text.split('\n');for(let lineIndex=0;lineIndex<lines.length;lineIndex++){const line=lines[lineIndex];if(line.startsWith('```')){if(code)code=null;else{const pre=el('pre');code=el('code','');pre.append(code);box.append(pre)}list=null;continue}if(code){code.textContent+=line+'\n';continue}const table=parseMarkdownTable(lines,lineIndex);if(table){box.append(markdownTable(table,inline));lineIndex+=table.length-1;list=null;continue}if(/^\s*(?:---+|\*\*\*+)\s*$/.test(line)){box.append(el('hr'));list=null;continue}const item=line.match(/^(?:[-*]|\d+\.)\s+(.*)$/);if(item){if(!list){list=el(/^\d/.test(line)?'ol':'ul');box.append(list)}const li=el('li');inline(li,item[1]);list.append(li)}else{list=null;if(!line.trim())continue;const media=line.match(/^!?\[([^\]]*)\]\((\/api\/images\/[a-f0-9]{32})\)$/);if(media&&line.startsWith('!')){box.append(imageGallery([{url:media[2],title:media[1]}]));continue}const heading=line.match(/^#{1,4}\s+(.*)$/),p=el(heading?'h3':'p');inline(p,heading?heading[1]:line);box.append(p)}}return box}
 async function renderHistory(){
@@ -143,7 +143,7 @@ function artifactImage(result){
  const scale=Math.min(240/width,260/height,1);image.width=Math.round(width*scale);image.height=Math.round(height*scale);
  return image;
 }
-function addTool(box,name,detail,result=null){if(name==='react')return;const labels={web_fetch:'Read a webpage',web_search:'Search the web',image_search:'Find pictures',show_images:'Show pictures',list_files:'Browse files',read_file:'Read a file',write_file:'Save a file',run_command:'Run a command',schedule:'Schedule a task',remind:'Set a reminder',update_schedule:'Update a reminder',memory_search:'Recall a memory',memory_save:'Save a memory',delegate:'Delegate a task',browser:'Use the browser',computer:'Use the computer',gmail_search:'Search mail',gmail_read:'Read mail',gmail_send:'Send mail',harness:'Work with a coding agent',skill_list:'Find a skill',skill_read:'Read a skill',harness_sessions:'Find a coding session'};let parsed;try{parsed=typeof result==='string'?JSON.parse(result):result}catch{}const d=el('details',undefined,'tool');d.append(el('summary',(labels[name]||name.replaceAll('_',' '))+(parsed?.error?' · Unsuccessful':'')));const body=el('div',undefined,'tool-detail');body.append(el('pre',typeof detail==='string'?detail:JSON.stringify(detail,null,2)));if(result!==null)body.append(el('pre',typeof result==='string'?result:JSON.stringify(result,null,2)));if(screenArtifact(parsed))body.append(artifactImage(screenArtifact(parsed)));d.append(body);box.append(d);return d}
+function addTool(box,name,detail,result=null){if(name==='react')return;const labels={conversation_search:'Search earlier messages',conversation_read:'Read an earlier message',web_fetch:'Read a webpage',web_search:'Search the web',image_search:'Find pictures',show_images:'Show pictures',list_files:'Browse files',read_file:'Read a file',write_file:'Save a file',patch_file:'Edit a file',undo_file:'Restore a file',process:'Manage a process',run_command:'Run a command',schedule:'Schedule a task',remind:'Set a reminder',update_schedule:'Update a reminder',memory_search:'Recall a memory',memory_save:'Save a memory',delegate:'Delegate a task',browser:'Use the browser',computer:'Use the computer',gmail_search:'Search mail',gmail_read:'Read mail',gmail_send:'Send mail',harness:'Work with a coding agent',skill_list:'Find a skill',skill_read:'Read a skill',skill_save:'Save a workflow',plan_read:'Read the task plan',plan_write:'Update the task plan',harness_sessions:'Find a coding session'};let parsed;try{parsed=typeof result==='string'?JSON.parse(result):result}catch{}const d=el('details',undefined,'tool');d.append(el('summary',(labels[name]||name.replaceAll('_',' '))+(parsed?.error?' · Unsuccessful':'')));const body=el('div',undefined,'tool-detail');body.append(el('pre',typeof detail==='string'?detail:JSON.stringify(detail,null,2)));if(result!==null)body.append(el('pre',typeof result==='string'?result:JSON.stringify(result,null,2)));if(screenArtifact(parsed))body.append(artifactImage(screenArtifact(parsed)));d.append(body);box.append(d);return d}
 let requestRenderKey='';
 function computerTarget(args, scope){
  if(scope?.label)return scope.label;
@@ -199,16 +199,29 @@ function renderRequests(){
    choices.append(button('Send',send,'primary'));
   }else if(a.name==='computer')computerRequest(card,body,choices,a,args,decide);
   else{
-   if(['schedule','remind'].includes(a.name))body.append(el('h3',a.name==='remind'?'Set this reminder?':'Schedule this task?'),el('p',args.message||args.task),el('p',(args.delay_seconds?'In '+args.delay_seconds+' seconds':new Date(args.due*1000).toLocaleString())+(args.interval?' · Every '+args.interval/60+' minutes':' · Once'),'muted'));
+   if(['schedule','remind'].includes(a.name)){const r=args.recurrence,timing=r?(r.frequency==='weekly'?'Weekly '+(r.weekdays||[]).map(d=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]).join(', '):'Daily')+' at '+r.time+' '+r.timezone:(args.delay_seconds?'In '+args.delay_seconds+' seconds':new Date(args.due*1000).toLocaleString())+(args.interval?' · Every '+args.interval/60+' minutes':' · Once');body.append(el('h3',(a.name==='remind'||args.kind==='reminder')?'Set this reminder?':'Schedule this task?'),el('p',args.message||args.task),el('p',timing,'muted'));if(args.catch_up==='skip')body.append(el('p','Skip if more than '+(args.grace_seconds??300)+' seconds late','muted small'));}
    else{
     if(a.name==='browser'){
      card.classList.add('app-approval');const heading=el('div',undefined,'approval-heading'),icon=el('span',undefined,'approval-app-icon');icon.append(settingIcon('connections'));const label=el('div',undefined,'approval-label');label.append(el('span','Isolated browser','approval-eyebrow'),el('h3',({open:'Open this page?',inspect:'Read this page?',click:'Click this page control?',fill:'Enter this text?',press:'Press a key in this page?',screenshot:'Capture this page?',status:'Check the browser?',handoff:'Continue in the browser?'})[args.action]||'Use the browser?'));heading.append(icon,label);body.append(heading);if(args.url)body.append(el('p',args.url,'approval-description'));if(args.text)body.append(el('p',args.text,'approval-description'));if(args.selector)body.append(el('p',args.selector,'approval-description'));
     }else if(a.name==='harness_action'){body.append(el('h3',(args.agent==='claude'?'Claude Code':'Codex')+' requests approval'),el('p',args.command||args.tool||'Change project files','approval-description'));if(args.cwd)body.append(el('p',args.cwd,'muted small'));}
     else if(a.name==='harness'){body.append(el('h3','Start this coding task?'),el('p',args.task,'approval-description'));}
+    else if(a.name==='memory_save'){body.append(el('h3','Remember this?'),el('p',args.value,'approval-description'),el('p',args.scope==='project'?'For this project':'For future conversations','muted small'));}
+    else if(a.name==='skill_save'){body.append(el('h3','Save '+args.name+'?'),el('p',args.description,'approval-description'));}
+    else if(a.name==='run_command'){body.append(el('h3','Run this command?'),el('pre',args.command,'approval-description'));}
+    else if(a.name==='patch_file'){body.append(el('h3','Edit '+args.path+'?'));}
+    else if(a.name==='undo_file'){body.append(el('h3','Restore '+args.path+'?'),el('p','Restore the previous version saved by this task.','approval-description'));}
+    else if(a.name==='process'){const title=({start:'Start this background command?',write:'Send input to this process?',stop:'Stop this process?'})[args.action]||'Manage this process?';body.append(el('h3',title));if(args.id)body.append(el('p',args.id,'muted small'));if(args.command||args.text)body.append(el('pre',args.command||args.text,'approval-description'));if(args.action==='start')body.append(el('p','Maximum runtime: '+(args.lifetime_seconds||300)+' seconds','muted small'));}
+    else if(a.name==='update_schedule'){body.append(el('h3',({pause:'Pause this schedule?',resume:'Resume this schedule?',edit:'Update this schedule?'})[args.action]||'Update this schedule?'));if(args.task)body.append(el('p',args.task,'approval-description'));}
+
     else body.append(el('h3',a.name==='write_file'?'Save '+args.path+'?':'Allow '+a.name.replaceAll('_',' ')+'?'));
-    const details=el('details');details.append(el('summary',a.name==='write_file'?'View file':'Details'),el('pre',a.name==='write_file'?args.content:JSON.stringify(args,null,2)));body.append(details);
+    if(!['undo_file','process'].includes(a.name)){
+     let detailText=['write_file','skill_save'].includes(a.name)?args.content:JSON.stringify(args,null,2);
+     if(a.name==='patch_file')detailText='Replace:\n'+args.old+'\n\nWith:\n'+args.new;
+     if(a.name==='update_schedule'){const r=args.recurrence;detailText=['Schedule: '+args.id,r?(r.frequency==='weekly'?'Weekly '+(r.weekdays||[]).map(d=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]).join(', '):'Daily')+' at '+r.time+' '+r.timezone:'',args.due?'Next: '+new Date(args.due*1000).toLocaleString():'',args.interval?'Every '+args.interval+' seconds':'',args.clear_recurrence?'Remove calendar recurrence':'',args.catch_up==='skip'?'Skip if more than '+(args.grace_seconds??300)+' seconds late':args.catch_up==='run_once'?'Run once after missed occurrences':''].filter(Boolean).join('\n');}
+     const details=el('details');details.append(el('summary',a.name==='write_file'?'View file':a.name==='skill_save'?'Review instructions':a.name==='patch_file'?'Review change':'Details'),el('pre',detailText));body.append(details);
+    }
    }
-   choices.append(button('Decline',()=>decide({accept:false})),button(a.name==='remind'?'Set reminder':a.name==='schedule'?'Schedule task':'Allow',()=>decide({accept:true}),'primary'));
+   choices.append(button('Decline',()=>decide({accept:false})),button((a.name==='remind'||(a.name==='schedule'&&args.kind==='reminder'))?'Set reminder':a.name==='schedule'?'Schedule task':'Allow',()=>decide({accept:true}),'primary'));
   }
   card.append(body,choices);box.append(card);
   const previous=saved.get(a.id);
@@ -231,7 +244,15 @@ async function send(){
  finally{sending=false;renderControls()}
 }
 $('#composer').onsubmit=e=>{e.preventDefault();send().catch(e=>toast(e.message))};$('#input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send().catch(e=>toast(e.message))}if(e.key==='Tab'&&e.shiftKey&&activeTask()){e.preventDefault();$('#steer').click()}};
-$('#stop').onclick=()=>api(`tasks/${activeTask().id}/cancel`,{}).then(refresh).then(renderHistory).catch(e=>toast(e.message));$('#steer').onclick=async()=>{try{const text=$('#input').value.trim();if(!text)return;await api(`tasks/${activeTask().id}/steer`,{text});$('#input').value='';toast('Direction added at the next tool or model boundary.')}catch(e){toast(e.message)}};
+$('#stop').onclick=()=>api(`tasks/${activeTask().id}/cancel`,{}).then(refresh).then(renderHistory).catch(e=>toast(e.message));$('#steer').onclick=steerCurrent;
+async function steerCurrent(){
+ const task=activeTask(),input=$('#input'),draft=input.value,key=replyTo?.id||'main';
+ if(steering||!task||!draft.trim())return;
+ steering=true;renderControls();
+ try{await api(`tasks/${task.id}/steer`,{text:draft.trim()});if((replyTo?.id||'main')===key&&input.value===draft){input.value='';resizeComposer()}else if(replyDrafts.get(key)===draft)replyDrafts.set(key,'');toast('Direction added at the next tool or model boundary.');}
+ catch(e){toast(e.message)}finally{steering=false;renderControls()}
+}
+
 document.body.classList.add('dark');$('#input').oninput=resizeComposer;
 
 for(const b of document.querySelectorAll('[data-prompt]'))b.onclick=()=>{$('#input').value=b.dataset.prompt;resizeComposer();$('#input').focus()};
@@ -343,14 +364,15 @@ function renderSettings(root){
  function row(g,title,value,run,options={}){const r=el('div',undefined,'setting-row');if(options.icon)r.append(settingIcon(options.icon));const label=el('div',undefined,'setting-label');label.append(el('span',title,'setting-title'));if(options.description)label.append(el('span',options.description,'setting-description'));r.append(label);const action=button(value,()=>{action.focus();return run();},'setting-action');action.setAttribute('aria-label',title+': '+value);r.append(action);g.append(r);return action;}
  const general=panel('General','general'),identity=group(general,'Companion');
  row(identity,'Name',c.name,showRename);row(identity,'Picture','Change',showAppearance);row(identity,'Instructions',c.instructions?'Edit':'Add',()=>editSettings('Instructions',[{label:'Instructions',name:'instructions',type:'textarea'}]));row(identity,'Introduction','Replay',()=>startOnboarding(true));
- const account=group(general,'Model');row(account,'Provider',currentProvider(c).name,showModelProvider);row(account,'Default model',modelLabel(c.model),showModelProvider);
+ const account=group(general,'Model');row(account,'Provider',currentProvider(c).name,showModelProvider);row(account,'Default model',modelLabel(c.model),showModelProvider);row(account,'Usage','View',showUsage);
  const connections=panel('Connections','connections'),checks=group(connections,'Services');
  for(const [id,title] of [['model','Model'],['search','Web search']])row(checks,title,'Test',()=>testConnection(id),{description:connectionInfo(id)});
  const channels=group(connections,'Apps');
- row(channels,'Telegram',c.telegram_configured?'Manage':'Connect',()=>showConnection('telegram'),{icon:'telegram',description:connectionInfo('telegram')});
- row(channels,'Gmail',c.gmail_connected?'Manage':'Connect',()=>showConnection('gmail'),{icon:'gmail',description:connectionInfo('gmail')});
- for(const [id,title] of [['telegram','Telegram connection'],['gmail','Gmail connection']])if(state.connections?.[id]?.configured)row(channels,title,'Test',()=>testConnection(id));
- if(state.deliveries?.length){const delivery=group(connections,'Telegram delivery');for(const item of state.deliveries){const r=el('div',undefined,'setting-row'),label=el('div',undefined,'setting-label');label.append(el('span',item.status==='unknown'?'Delivery unconfirmed':'Not delivered','setting-title'),el('span',item.error||'Check Telegram before sending again.','setting-description'));r.append(label);if(item.status==='failed')r.append(button('Retry',async()=>{await api('deliveries/'+item.event+'/retry',{destination:item.destination});await refresh();},'setting-action'));delivery.append(r);}}
+ for(const [id,title,configured] of [['telegram','Telegram',c.telegram_configured],['gmail','Gmail',c.gmail_connected]]){
+  const manage=row(channels,title,configured?'Manage':'Connect',()=>showConnection(id),{icon:id,description:connectionInfo(id)});
+  if(state.connections?.[id]?.configured){const actions=el('div',undefined,'setting-actions'),test=button('Test',()=>testConnection(id),'setting-action');test.setAttribute('aria-label',title+': Test');manage.replaceWith(actions);actions.append(test,manage);}
+ }
+ if(state.deliveries?.length){const delivery=group(connections,'Telegram delivery');for(const item of state.deliveries){const r=el('div',undefined,'setting-row'),label=el('div',undefined,'setting-label');label.append(el('span',item.status==='unknown'?'Delivery unconfirmed':'Not delivered','setting-title'),el('span',item.error||'Check Telegram before sending again.','setting-description'));r.append(label);if(item.status==='failed')r.append(button('Retry',async()=>{await api('deliveries/'+item.event+'/retry',{destination:item.destination});await refresh();},'setting-action'));if(item.status==='unknown')r.append(button('Review',()=>reviewDelivery(item),'setting-action'));delivery.append(r);}}
  const advanced=panel('Advanced','advanced'),tools=group(advanced,'Tools');
  row(tools,'Computer access','Manage',showComputer);
  const browserRow=el('div',undefined,'setting-row');browserRow.append(el('span','Isolated browser','setting-title'));const toggle=button('',async()=>{toggle.disabled=true;try{await api('settings',{browser_enabled:!state.config.browser_enabled});await refresh();}finally{toggle.disabled=false;}},'setting-switch');toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Isolated browser');toggle.setAttribute('aria-checked',String(c.browser_enabled));browserRow.append(toggle);tools.append(browserRow);
@@ -412,20 +434,22 @@ async function showTask(task,back=null){
 async function showEarlier(r){const rows=await api(`rooms/${r.id}/history`),content=el('div',undefined,'task-transcript');for(const row of rows){const b=JSON.parse(row.body);if(['user','assistant'].includes(b.role)&&b.content&&!row.activity_only&&!(row.introduction&&b.role==='user'))content.append(richMessage(b.content,b.role))}showModal(r.title,[content]);}
 
 function roomSchedules(){return(state.schedules||[]).filter(j=>j.room===room).sort((a,b)=>b.enabled-a.enabled||(a.enabled?a.due-b.due:b.due-a.due))}
-function scheduleCompleted(job){return !job.enabled&&!job.interval&&(state.schedule_runs||[]).some(r=>r.schedule===job.id&&r.occurrence===job.due)}
-function scheduleLabel(job){if(!job.enabled)return scheduleCompleted(job)?'Completed':'Paused';return new Date(job.due*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+(job.interval?' · Repeats':'')}
+function scheduleCompleted(job){return !job.enabled&&!job.interval&&!job.recurrence&&(state.schedule_runs||[]).some(r=>r.schedule===job.id&&r.occurrence===job.due)}
+function scheduleLabel(job){if(!job.enabled)return scheduleCompleted(job)?'Completed':job.last_skip?.occurrence===job.due?'Skipped':'Paused';const r=job.recurrence;return new Date(job.due*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+(r?' · '+(r.frequency==='weekly'?r.weekdays.map(d=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]).join(', '):'Daily')+' '+r.time+' '+r.timezone:job.interval?' · Repeats':'')}
 function showSchedules(){const list=el('div',undefined,'schedule-list');for(const job of roomSchedules()){const row=button('',()=>showSchedule(job),'profile-task');row.append(el('span',job.prompt),el('small',scheduleLabel(job)));list.append(row)}if(!list.children.length)list.append(el('p','Nothing scheduled','muted'));list.append(el('p','Runs while Companion is open.','muted small'));showModal('Scheduled',[list])}
 function showSchedule(job,editing=false,resumeAfterSave=false){
  const body=el('div',undefined,'schedule-detail'),completed=scheduleCompleted(job),current=()=>body.isConnected&&$('#modal').open;
  body.append(el('p',job.prompt,'schedule-title'),el('p',scheduleLabel(job),'muted'));
  if(editing){
-  const form=el('form');field(form,job.kind==='reminder'?'Reminder':'Task','task',job.prompt,'textarea');
+  const form=el('form'),calendarDays=new Set(job.recurrence?.weekdays||[]);field(form,job.kind==='reminder'?'Reminder':'Task','task',job.prompt,'textarea');
+  if(job.recurrence){field(form,'Local time','calendar_time',job.recurrence.time,'time');field(form,'Timezone','calendar_timezone',job.recurrence.timezone);if(job.recurrence.frequency==='weekly'){const days=el('fieldset',undefined,'schedule-weekdays');days.append(el('legend','Repeat on'));for(const [index,name] of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].entries()){const day=button(name,()=>{calendarDays.has(index)?calendarDays.delete(index):calendarDays.add(index);day.setAttribute('aria-pressed',String(calendarDays.has(index)))},'schedule-weekday');day.setAttribute('aria-pressed',String(calendarDays.has(index)));day.setAttribute('aria-label',['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][index]);days.append(day)}form.append(days)}}else{
   const date=new Date(Math.max(job.due*1000,Date.now()+60000)),local=new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,16);field(form,'When','due',local,'datetime-local');
   const repeat=el('select');repeat.name='interval';repeat.setAttribute('aria-label','Repeat');
   const values=[[0,'Just once'],[3600,'Every hour'],[86400,'Every day'],[604800,'Every week']];if(!values.some(v=>v[0]===job.interval))values.push([job.interval,'Every '+Math.round(job.interval/60)+' minutes']);
-  for(const [value,label] of values){const option=el('option',label);option.value=value;option.selected=value===job.interval;repeat.append(option)}const label=el('label','Repeat');label.append(repeat);form.append(label);
+  for(const [value,label] of values){const option=el('option',label);option.value=value;option.selected=value===job.interval;repeat.append(option)}const label=el('label','Repeat');label.append(repeat);form.append(label);}
+  const catchup=el('select');catchup.name='catch_up';catchup.setAttribute('aria-label','When missed');for(const [value,label] of [['run_once','Run once when back'],['skip','Skip late occurrences']]){const option=el('option',label);option.value=value;option.selected=value===(job.catch_up||'run_once');catchup.append(option)}const catchLabel=el('label','When missed');catchLabel.append(catchup);form.append(catchLabel);const grace=field(form,'Late grace (seconds)','grace_seconds',String(job.grace_seconds??300),'number');grace.min=0;grace.max=86400;grace.closest('label').hidden=catchup.value!=='skip';catchup.onchange=()=>{grace.closest('label').hidden=catchup.value!=='skip'};
   const save=el('button',completed?'Schedule again':resumeAfterSave?'Resume':'Save','primary');save.type='submit';form.append(save,button('Cancel',()=>showSchedule(job)));
-  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const d=Object.fromEntries(new FormData(form));await api(`schedules/${job.id}/edit`,{room:job.room,task:d.task,due:new Date(d.due).getTime()/1000,interval:Number(d.interval)});if(completed||resumeAfterSave)await api(`schedules/${job.id}/resume`,{room:job.room});await refresh();if(current())showSchedule(state.schedules.find(j=>j.id===job.id))}catch(error){toast(error.message)}finally{save.disabled=false}};body.append(form);
+  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const d=Object.fromEntries(new FormData(form)),timing=job.recurrence?{recurrence:{...job.recurrence,time:d.calendar_time,timezone:d.calendar_timezone,...(job.recurrence.frequency==='weekly'?{weekdays:[...calendarDays].sort((a,b)=>a-b)}:{})}}:{due:new Date(d.due).getTime()/1000,interval:Number(d.interval)};if(timing.recurrence?.frequency==='weekly'&&!timing.recurrence.weekdays.length)throw Error('Choose at least one weekday');await api(`schedules/${job.id}/edit`,{room:job.room,task:d.task,...timing,catch_up:d.catch_up,grace_seconds:Number(d.grace_seconds)});if(completed||resumeAfterSave)await api(`schedules/${job.id}/resume`,{room:job.room});await refresh();if(current())showSchedule(state.schedules.find(j=>j.id===job.id))}catch(error){toast(error.message)}finally{save.disabled=false}};body.append(form);
  }else{
   const actions=el('div',undefined,'schedule-actions');actions.append(button(completed?'Schedule again':'Edit',()=>showSchedule(job,true)));
   if(!completed)actions.append(button(job.enabled?'Pause':'Resume',async()=>{if(!job.enabled&&job.due*1000<=Date.now()){showSchedule(job,true,true);return}await api(`schedules/${job.id}/${job.enabled?'pause':'resume'}`,{room:job.room});await refresh();if(current())showSchedule(state.schedules.find(j=>j.id===job.id))}));
@@ -511,4 +535,22 @@ function renderHarnessProgress(event){
  const data=event.data,summary=detail.querySelector('summary'),text=detail.querySelector('pre');
  if(data.type==='text')text.textContent=(text.textContent+(data.text||'')).slice(-8000);
  if(data.type==='progress')summary.textContent=({commandExecution:'Running a command',fileChange:'Editing project files',agentMessage:'Coding agent'})[data.action]||'Coding agent';
+}
+
+function reviewDelivery(item){
+ const preview=el('blockquote',item.preview||({'telegram.image':'Image','approval':'Approval request','question':'Question','message.reaction':'Reaction'})[item.kind]||'Task update','delivery-preview');
+ const when=el('p',item.created?dateLabel(new Date(item.created*1000)):'','connection-hint');
+ const text=el('p','Check your Telegram chat before marking this message as received. This will not send it again.','connection-hint');
+ const error=el('p','','settings-error');error.setAttribute('role','alert');
+ const confirm=button('It arrived',async()=>{confirm.disabled=true;try{await api('deliveries/'+item.event+'/confirm',{destination:item.destination,received:true});if(confirm.isConnected&&$('#modal').open)$('#modal').close();await refresh()}catch(e){if(confirm.isConnected)error.textContent=e.message}finally{confirm.disabled=false}},'primary');
+ const actions=el('div',undefined,'settings-editor-actions');actions.append(button('Keep unconfirmed',()=>$('#modal').close()),confirm);
+ settingsDialog('Did this message arrive?',[when,preview,text,error,actions]);
+}
+
+async function showUsage(){
+ const body=el('div',undefined,'usage-history');body.append(el('p','Loading…','connection-hint'));settingsDialog('Model usage',[body]);
+ try{const data=await api('usage');if(!body.isConnected)return;body.replaceChildren();body.append(el('p','Recent model requests. Unreported tokens stay unknown.','connection-hint'));
+ if(!data.requests.length)body.append(el('p','No requests yet.'));
+ for(const item of data.requests){const r=el('div',undefined,'setting-row'),label=el('div',undefined,'setting-label');label.append(el('span',item.model,'setting-title'),el('span',new Date(item.created*1000).toLocaleString()+' · '+item.status+' · '+item.seconds+'s','setting-description'));r.append(label,el('span',(item.input_tokens??'?')+' in / '+(item.output_tokens??'?')+' out','muted'));body.append(r);}
+ }catch(error){if(body.isConnected)body.replaceChildren(el('p',error.message,'settings-error'));}
 }

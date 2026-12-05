@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sys
+import time
 from types import SimpleNamespace
 from .model import Model
 from .connections import Connections
@@ -21,6 +22,8 @@ STATIC = Path(__file__).parent / 'static'
 def create_app(config, store=None, model=None):
     store = store or Store(config.home / 'companion.sqlite')
     stopping = asyncio.Event()
+    import hashlib
+    cookie_name = "companion_session_" + hashlib.sha256(str(config.home).encode()).hexdigest()[:12]
     runtime = Runtime(config, store, model)
     telegram = Telegram(runtime)
     connections = Connections(runtime, telegram)
@@ -34,7 +37,7 @@ def create_app(config, store=None, model=None):
         origin = request.headers.get('Origin')
         if origin and origin != request.scheme + '://' + request.host: raise web.HTTPForbidden(text='Cross-origin access denied')
         if request.path.startswith(('/api/', '/artifacts/')):
-            supplied = request.headers.get('Authorization', '').removeprefix('Bearer ') or request.cookies.get('companion_session', '')
+            supplied = request.headers.get('Authorization', '').removeprefix('Bearer ') or request.cookies.get(cookie_name, '')
             if not secrets.compare_digest(supplied, config.data['local_token']): raise web.HTTPUnauthorized(text='Unlock Companion using the local launch link')
         try:
             response = await handler(request)
@@ -67,18 +70,26 @@ def create_app(config, store=None, model=None):
         body = await request.json()
         if not secrets.compare_digest(str(body.get('token', '')), config.data['local_token']): raise web.HTTPUnauthorized()
         response = web.json_response({'ok': True})
-        response.set_cookie('companion_session', config.data['local_token'], httponly=True, samesite='Strict', path='/')
+        response.set_cookie(cookie_name, config.data['local_token'], httponly=True, samesite='Strict', path='/')
         return response
 
     async def settings(request):
         if request.method == 'POST':
             changes = await request.json()
             proposed = config.proposed(changes)
-            if any(proposed[k] != config.data[k] for k in ('base_url', 'api_protocol', 'api_key')):
+            if any(proposed[k] != config.data[k] for k in ('base_url', 'api_protocol', 'api_key', 'reasoning_effort')):
                 if store.one("SELECT id FROM tasks WHERE status IN ('queued','running','waiting','paused') LIMIT 1"):
                     raise ValueError('Finish or cancel pending tasks before changing the model connection')
+            bot_changed = proposed['telegram_token'] != config.data['telegram_token']
+            if bot_changed:
+                from .telegram_route import guard_change
+                guard_change(telegram)
+                if 'telegram' in connections.active: raise ValueError('Wait for the Telegram connection test before changing bots.')
             route_changed = any(proposed[k] != config.data[k] for k in ('base_url', 'api_protocol'))
             config.update(changes)
+            if bot_changed:
+                from .telegram_route import ensure_route
+                ensure_route(telegram)
             if route_changed: runtime.model.context_limits.clear()
             if changes.get('computer_enabled') is False or 'computer_command' in changes:
                 active = {key[0] for key in runtime.computer_grants.grants}
@@ -89,12 +100,39 @@ def create_app(config, store=None, model=None):
                     if task and task['status'] in {'running','waiting','paused'}: runtime.cancel(task_id)
         return web.json_response(config.public())
 
+    async def provider_profiles(request):
+        from .provider_profiles import summaries, save_current, activate, delete
+        if request.method == 'POST':
+            data = await request.json()
+            action = data.get('action')
+            if action == 'save':
+                save_current(config, data.get('name'))
+            elif action == 'activate':
+                if store.one("SELECT id FROM tasks WHERE status IN ('queued','running','waiting','paused') LIMIT 1"):
+                    raise ValueError('Finish or cancel pending tasks before changing the model connection')
+                activate(config, data.get('id'))
+                if hasattr(runtime.model, 'context_limits'): runtime.model.context_limits.clear()
+            elif action == 'delete':
+                delete(config, data.get('id'))
+            else:
+                raise ValueError('Choose save, activate or delete.')
+        return web.json_response({'profiles': summaries(config)})
+
     async def retry_delivery(request):
         data = await request.json()
         row = store.one('SELECT * FROM deliveries WHERE destination=? AND event=?', (data['destination'],int(request.match_info['event'])))
         if not row or row['status'] != 'failed': raise ValueError('Only a confirmed rejected delivery can be retried')
         store.run("UPDATE deliveries SET status='pending',error=NULL WHERE destination=? AND event=?", (row['destination'],row['event']))
         return web.json_response({'ok':True})
+
+    async def confirm_delivery(request):
+        data = await request.json()
+        if data.get('received') is not True: raise ValueError('Confirm that the message arrived in Telegram')
+        destination, event = data.get('destination'), int(request.match_info['event'])
+        row = store.one('SELECT status FROM deliveries WHERE destination=? AND event=?', (destination,event))
+        if not row or row['status'] != 'unknown': raise ValueError('This delivery is not awaiting confirmation')
+        store.run("UPDATE deliveries SET status='confirmed',error='Confirmed received by the user',updated=? WHERE destination=? AND event=? AND status='unknown'", (time.time(),destination,event))
+        return web.json_response({'ok':True, 'status':'confirmed'})
 
     async def connection_test(request):
         return web.json_response(await connections.check(request.match_info['service']))
@@ -137,18 +175,19 @@ def create_app(config, store=None, model=None):
         return web.json_response(await runtime.tools.computer_status(body.get('permission')))
 
     async def state(request):
+        from .schedule_rules import describe as describe_schedule
         saved = store.one("SELECT value FROM kv WHERE key='companion:room'")
         return web.json_response({'companion_room': saved['value'] if saved else None, 'event_cursor': store.one('SELECT COALESCE(MAX(seq),0) AS value FROM events')['value'], 'rooms': store.rows('SELECT * FROM rooms ORDER BY created DESC'),
             'tasks': store.rows("SELECT id,room,prompt,status,model,parent,reply_to,error,created,EXISTS(SELECT 1 FROM kv WHERE key='introduction:'||tasks.id) AS introduction FROM tasks ORDER BY created DESC LIMIT 200"),
             'approvals': [runtime.computer_grants.enrich(a) for a in store.rows("SELECT a.* FROM actions a JOIN tasks t ON t.id=a.task WHERE a.status='pending' AND t.status IN ('running','waiting','paused')")],
             'memories': store.rows('SELECT * FROM memories ORDER BY updated DESC'),
-            'schedules': store.rows('SELECT * FROM schedules ORDER BY due'),
+            'schedules': [describe_schedule(store, job) for job in store.rows('SELECT * FROM schedules ORDER BY due')],
             'images': store.rows('SELECT id,room,task,title,source_url,credit,created FROM images ORDER BY created DESC LIMIT 200'),
             'outputs': store.rows('SELECT id,room,task,name,bytes,created FROM outputs ORDER BY created DESC LIMIT 200'),
-            'schedule_runs': store.rows("SELECT r.*,t.status,t.error,(SELECT CASE WHEN COUNT(*)=0 THEN NULL WHEN SUM(d.status='unknown')>0 THEN 'Delivery unconfirmed' WHEN SUM(d.status='failed')>0 THEN 'Not delivered' WHEN SUM(d.status IN ('sending','pending'))>0 THEN 'Sending' ELSE 'Delivered' END FROM deliveries d JOIN events e ON e.seq=d.event WHERE e.task=r.task AND e.kind='assistant.final') AS delivery FROM schedule_runs r JOIN tasks t ON t.id=r.task ORDER BY r.created DESC LIMIT 100"),
-            'telegram': {'paired': bool(store.one("SELECT id FROM channels WHERE id LIKE 'telegram:%'")), 'error': telegram.last_error},
+            'schedule_runs': store.rows("SELECT r.*,t.status,t.error,(SELECT CASE WHEN COUNT(*)=0 THEN NULL WHEN SUM(d.status='unknown')>0 THEN 'Delivery unconfirmed' WHEN SUM(d.status='failed')>0 THEN 'Not delivered' WHEN SUM(d.status IN ('sending','pending'))>0 THEN 'Sending' WHEN SUM(d.status='confirmed')>0 THEN 'Confirmed by you' ELSE 'Delivered' END FROM deliveries d JOIN events e ON e.seq=d.event WHERE e.task=r.task AND e.kind='assistant.final') AS delivery FROM schedule_runs r JOIN tasks t ON t.id=r.task ORDER BY r.created DESC LIMIT 100"),
+            'telegram': {'paired': bool(store.one("SELECT id FROM channels WHERE id LIKE 'telegram:%'")), 'error': telegram.last_error or telegram.intake.error()},
             'connections': connections.states(), 'browser': runtime.tools.browser_status(),
-            'deliveries': store.rows("SELECT destination,event,status,error,updated FROM deliveries WHERE status IN ('failed','unknown') ORDER BY updated DESC LIMIT 50"),
+            'deliveries': store.rows("SELECT d.destination,d.event,d.status,d.error,d.updated,e.kind,e.created,substr(json_extract(e.data,'$.text'),1,240) AS preview FROM deliveries d JOIN events e ON e.seq=d.event WHERE d.status IN ('failed','unknown') ORDER BY d.updated DESC LIMIT 50"),
             'config': config.public()})
 
     async def room(request):
@@ -224,10 +263,14 @@ def create_app(config, store=None, model=None):
         if store.one("SELECT id FROM tasks WHERE room=? AND status IN ('running','waiting')", (room,)): raise ValueError('Wait for the current task before compacting')
         return web.json_response(await runtime.compact(room))
 
+    async def usage(request):
+        from .usage import recent
+        return web.json_response({'requests': recent(store), 'note': 'Provider-reported usage. Missing counters are unknown, not zero. This is not an account balance or invoice.'})
+
     async def models(request): return web.json_response(await runtime.model.models())
     async def discover_models(request):
         values = await request.json()
-        if not isinstance(values, dict) or set(values) - {'base_url', 'api_protocol', 'api_key', 'model'}:
+        if not isinstance(values, dict) or set(values) - {'base_url', 'api_protocol', 'api_key', 'model', 'reasoning_effort'}:
             raise ValueError('Invalid model connection')
         # Discovery never saves the draft, generates text or pulls a model.
         draft = SimpleNamespace(data=config.proposed(values))
@@ -262,7 +305,7 @@ def create_app(config, store=None, model=None):
             store.run('DELETE FROM schedules WHERE id=?', (d['id'],))
             if job: store.event(job['room'], None, 'schedule.changed', {'id': d['id']})
             result = {'ok': True}
-        else: result = runtime.schedule(d['room'], d['prompt'], d.get('due'), d.get('interval', 0), d.get('delay_seconds'), d.get('kind', 'task'))
+        else: result = runtime.schedule(d['room'], d['prompt'], d.get('due'), d.get('interval', 0), d.get('delay_seconds'), d.get('kind', 'task'), d.get('recurrence'), d.get('catch_up', 'run_once'), d.get('grace_seconds', 300))
         return web.json_response(result)
 
     async def output(request):
@@ -319,7 +362,11 @@ def create_app(config, store=None, model=None):
     app.router.add_post('/api/voice/transcribe', voice_transcribe)
     app.router.add_post('/api/voice/speech', voice_speech)
     app.router.add_post('/api/deliveries/{event}/retry', retry_delivery)
+    app.router.add_post('/api/deliveries/{event}/confirm', confirm_delivery)
     app.router.add_get('/api/images/{image}', image)
+    app.router.add_get('/api/usage', usage)
+    app.router.add_get('/api/providers/profiles', provider_profiles)
+    app.router.add_post('/api/providers/profiles', provider_profiles)
     app.router.add_get('/api/settings', settings)
     app.router.add_post('/api/settings', settings)
     app.router.add_get('/api/models', models)

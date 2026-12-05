@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.0a6 · First public alpha
+
+- Added incoming Telegram photos, text documents, albums, message edits and paged long replies.
+- Added browser element references, owned tabs, more actions, human handoff locks and explicit local-origin grants.
+- Added daily and weekly timezone schedules, catch-up policies and per-job cooldowns.
+- Added approved skill creation, prerequisite checks, resource manifests and persistent task plans.
+- Added guarded text patches, task-local undo and bounded background command sessions.
+- Added saved provider profiles, Ollama metadata caching, advertised reasoning choices and reported model usage.
+- Added original-history recall, safer concurrent file writes and expanded local diagnostics.
+- Isolated authentication cookies by state directory so test previews do not sign each other out.
+- Published source and wheel packages with documented boundaries and a public contribution workflow.
+
+
 ## 0.1.0a5 · local candidate
 
 - Native Messages, Gemini and Responses model protocols alongside compatible endpoints and Ollama.
@@ -12,11 +25,23 @@
 - Button-based model/project/task navigation and ordinary-message answers and steering.
 - Dot agent streaming with tools enabled, without changing models or providers.
 
-This candidate is not a public release. See the verification matrix for live versus fixture coverage.
+This was a local candidate before the first public alpha. See the verification matrix for live versus fixture coverage.
 
-## Unreleased
+## Earlier alpha development
 
-Local visual-audit fixes. Not published.
+These changes are included in the first public alpha.
+
+- Collect short Telegram text bursts durably and preserve their project and model across restart.
+- Bridge supported Telegram reactions to known messages without replaying uncertain sends.
+- Review uncertain deliveries with their message and time, then confirm receipt without resending.
+- Bound pending tasks and steering, and prevent waiting parents from starving delegated work.
+- Compact active tool loops before context overflow while retaining original history and valid tool pairs.
+- Cancel Telegram work with a standalone stop message and preserve quoted reply context.
+- Reject unsupported incoming Telegram attachments explicitly and restrict error replies to the paired sender.
+- Redact configured secrets before shortening error messages.
+- Preserve drafts during steering and replacement dialogs during delayed settings saves.
+- Show memory and reminder approvals in plain language and distinguish declined actions from expired approvals.
+- Consolidate connection controls and show Docker fields only for Docker execution.
 
 - Keep images and file outputs visible in reply threads.
 - Refresh completed tasks when returning from settings without resetting open forms.
@@ -67,3 +92,10 @@ Local source alpha. Not publicly released.
 ## 0.1.0a1
 
 Preserved local development baseline: persistent conversation, original characters, replies, files, images, scheduling, memory, browser and native tools.
+
+### Unreleased: reference-audit preservation improvements
+
+- Search original earlier messages after compaction, with bounded neighboring replies and conversation isolation.
+- Refuse stale or unread existing-file replacements and binary document overwrites through the text tool.
+- Report private-state metadata concerns through read-only diagnostics.
+- Back up existing databases before adding the version 2 conversation index.

@@ -1,4 +1,4 @@
-include README.md LICENSE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md CHANGELOG.md requirements.lock requirements-dev.lock
+include README.md ROADMAP.md LICENSE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md CHANGELOG.md requirements.lock requirements-dev.lock
 recursive-include licenses *.txt
 recursive-include docs *.md *.json *.png
 recursive-include tests *.py *.cjs

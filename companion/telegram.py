@@ -46,8 +46,15 @@ class Telegram:
         self.worker = None
         self.last_error = None
         self.outbox_lock = asyncio.Lock()
+        self.handling_updates = 0
         self.voice = Voice(self.config)
         self.replies = TelegramReplies(self)
+        from .telegram_buffer import TelegramBuffer
+        self.intake = TelegramBuffer(self)
+        from .telegram_media import TelegramMedia
+        self.media = TelegramMedia(self)
+        from .telegram_route import ensure_route
+        ensure_route(self)
         self.store.run("UPDATE deliveries SET status='unknown',error='Delivery interrupted; confirm in Telegram before retrying.' WHERE status='sending'")
 
     def kv(self, key, default=None):
@@ -138,10 +145,44 @@ class Telegram:
     async def handle(self, update):
         callback=update.get('callback_query') or {}; message=callback.get('message') or {}
         data=callback.get('data','')
-        target=(str(message.get('chat',{}).get('id')),message.get('message_id')) if data.startswith(('cmd:','nav:','computer:')) and message.get('message_id') else None
+        target=(str(message.get('chat',{}).get('id')),message.get('message_id')) if data.startswith(('cmd:','nav:','computer:','page:')) and message.get('message_id') else None
         token=navigation_target.set(target)
-        try: return await self._handle(update)
-        finally: navigation_target.reset(token)
+        self.handling_updates += 1
+        try:
+            if 'edited_message' in update:
+                from .telegram_edits import accept_edit
+                return await accept_edit(self, update)
+            if 'message_reaction' in update:
+                from .telegram_reactions import accept_reaction
+                return accept_reaction(self, update)
+            return await self._handle(update)
+        finally:
+            self.handling_updates -= 1
+            navigation_target.reset(token)
+
+    def authorized_sender(self, update):
+        callback = update.get('callback_query') or {}
+        message = callback.get('message') or update.get('message') or update.get('edited_message') or {}
+        sender = callback.get('from') or message.get('from') or {}
+        chat = message.get('chat') or {}
+        owner = self.store.one('SELECT * FROM channels WHERE id=?', ('telegram:' + str(chat.get('id')),))
+        return bool(chat.get('type') == 'private' and owner and owner['user_id'] == str(sender.get('id')))
+
+    def quoted_target(self, chat, room, message):
+        quoted = (message.get('reply_to_message') or {}).get('message_id')
+        if not isinstance(quoted, int): return None, None
+        delivery = self.store.one('SELECT e.* FROM deliveries d JOIN events e ON e.seq=d.event WHERE d.destination=? AND d.message_id=? ORDER BY e.seq DESC LIMIT 1', (chat, quoted))
+        if not delivery: return None, None
+        if delivery['room'] != room:
+            raise ValueError('That message belongs to another project. Open that project before replying.')
+        if delivery['kind'] == 'question':
+            return None, json.loads(delivery['data']).get('id')
+        if delivery['kind'] == 'assistant.final':
+            for row in self.store.rows('SELECT id,body FROM messages WHERE room=? AND task=? ORDER BY id DESC', (room,delivery['task'])):
+                body = json.loads(row['body'])
+                if body.get('role') == 'assistant' and not body.get('tool_calls'):
+                    return row['id'], None
+        return None, None
 
     async def _handle(self, update):
         callback = update.get('callback_query')
@@ -167,16 +208,40 @@ class Telegram:
         incoming='incoming:telegram:'+str(update.get('update_id'))
         if not callback and not text.startswith('/') and self.store.one('SELECT key FROM kv WHERE key=?',(incoming,)):
             return
+        if not callback:
+            from .telegram_intake import is_stop, unsupported_attachment
+            if is_stop(text) and not msg.get('reply_to_message'):
+                # This is a local cancellation, never an instruction queued behind a tool.
+                if self.store.one('SELECT key FROM kv WHERE key=?', (incoming,)): return
+                buffered = self.intake.cancel(chat) + self.media.cancel(chat)
+                tasks = self.store.rows("SELECT id FROM tasks WHERE room=? AND status IN ('queued','running','waiting','paused')", (room,))
+                for task in tasks: self.runtime.cancel(task['id'])
+                self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)', (incoming, 'stopped'))
+                await self.send(chat, 'Stopped.' if tasks or buffered else 'Nothing is running.', self.footer())
+                return
+            if msg.get('photo') or msg.get('document'):
+                await self.media.offer(update)
+                return
+            if unsupported_attachment(msg):
+                # Never silently ignore a file or pretend its caption is the file content.
+                self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)', (incoming, 'unsupported_attachment'))
+                await self.send(chat, 'I can’t read this attachment from Telegram yet. Send the relevant text, or save the file in your Companion project.')
+                return
         if not callback and msg.get('voice'):
             # A replayed update must not trigger another paid transcription.
             if self.store.one('SELECT value FROM kv WHERE key=?', ('incoming:telegram:' + str(update['update_id']),)):
                 return
             text = await self.incoming_voice(update, msg)
-            self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
+            ident = self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
+            if type(msg.get('message_id')) is int:
+                self.put('origin:' + ident, {'chat':chat, 'message_id':msg['message_id'], 'route':self.intake.route_identity()})
             self.store.run('DELETE FROM kv WHERE key=?', ('tg:voice-transcript:' + str(update['update_id']),))
             return
         if callback:
             await self.api('answerCallbackQuery', {'callback_query_id': callback['id']})
+            if text.startswith('page:'):
+                from .telegram_pages import turn_page
+                return await turn_page(self, chat, text)
             if text.startswith('nav:'):
                 choice=self.kv(text,{})
                 if choice.get('chat') != chat or choice.get('expires',0)<time.time():
@@ -295,21 +360,30 @@ class Telegram:
         elif text.startswith('/'):
             await self.send(chat, 'Unknown command. Use /help.', self.menu())
         elif text:
+            from .telegram_intake import quoted_prompt
+            reply_to, question_id = self.quoted_target(chat, room, msg)
             pending=self.kv('input:'+chat)
             if pending and pending.get('expires',0)>time.time() and pending['kind']=='project':
                 self.put('input:'+chat,None)
                 return await self._handle({**update,'message':{**msg,'text':'/project '+text}})
             question=self.store.one("SELECT a.* FROM actions a JOIN tasks t ON t.id=a.task WHERE t.room=? AND a.name='ask_user' AND a.status='pending' ORDER BY a.expires DESC LIMIT 1",(room,))
+            if msg.get('reply_to_message') and question:
+                if question_id != question['id']:
+                    raise ValueError('Reply to the pending question to answer it, or stop the task first.')
+            if question_id and (not question or question_id != question['id']):
+                raise ValueError('That question is already closed.')
             if question:
                 self.runtime.answer(question['id'],text,question['fingerprint'])
                 self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)',(incoming,question['task']))
                 return
             active=self.store.one("SELECT id FROM tasks WHERE room=? AND status IN ('running','waiting') ORDER BY created DESC LIMIT 1",(room,))
             if active:
-                self.runtime.steer(active['id'],text)
+                self.runtime.steer(active['id'],quoted_prompt(text,msg))
                 self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)',(incoming,active['id']))
                 return
-            self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
+            ident = self.runtime.submit(room, text if reply_to else quoted_prompt(text,msg), source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat), reply_to=reply_to)
+            if type(msg.get('message_id')) is int:
+                self.put('origin:' + ident, {'chat':chat, 'message_id':msg['message_id'], 'route':self.intake.route_identity()})
 
     async def computer_menu(self, chat):
         status = await self.runtime.tools.computer_status()
@@ -385,9 +459,13 @@ class Telegram:
             if not text.strip():
                 await self.replies.finish(chat,event.get('task'),'',self.footer())
                 return {}
-            if utf16_length(text) > 3500 or ('```' in text and utf16_length(text)>1200):
-                await self.replies.finish(chat,event.get('task'),'Full response attached.',self.footer())
+            if '```' in text and utf16_length(text) > 1200 or len(text) > 200000:
+                lead = text.split('```', 1)[0].strip()
+                await self.replies.finish(chat,event.get('task'),telegram_excerpt(lead, 800) or 'Code attached.',self.footer())
                 return await self.document(chat, text)
+            if utf16_length(text) > 3500:
+                from .telegram_pages import deliver_pages
+                return await deliver_pages(self, chat, event, text)
             if self.kv('spoken:' + chat, False):
                 try:
                     speech = await self.voice.speak(text)
@@ -439,6 +517,8 @@ class Telegram:
             text = labels.get(data['name'], data['name'].replace('_',' ').capitalize())
             detail = args.get('content') or args.get('body') or args.get('task') or args.get('value') or ''
             if detail: text += '\n\n' + str(detail)
+            from .telegram_approvals import summary
+            text = summary(data['name'], args) or text
             if len(text)>3000 or (data['name']=='run_command' and len(args.get('command',''))>1000):
                 return await self.send(chat,'Review this action in Companion to approve it. The full details are too long for this message.')
             buttons = [[{'text':'Allow once','callback_data':'decision:'+ref+':yes'}, {'text':'Decline','callback_data':'decision:'+ref+':no'}]]
@@ -446,6 +526,19 @@ class Telegram:
             return await self.send(chat, text, buttons)
         if kind == 'task.status' and data['status'] in {'failed','paused'}:
             return await self.send(chat, data.get('error') or 'Task paused.')
+        if kind == 'message.reaction' and data.get('actor') == 'agent':
+            from .telegram_reactions import target_for, NATIVE_EMOJI
+            emoji = data.get('emoji')
+            target = target_for(self, chat, data['message_id'], event['room'])
+            if target is not None and (emoji is None or emoji in NATIVE_EMOJI):
+                try:
+                    await self.api('setMessageReaction', {'chat_id':chat, 'message_id':target, 'reaction':[] if emoji is None else [{'type':'emoji','emoji':emoji}]})
+                    return {}
+                except TelegramRateLimited: raise
+                except DeliveryRejected:
+                    pass
+            # Unsupported native reactions get one concise acknowledgment, not silence.
+            return await self.send(chat, emoji) if emoji else {}
         if kind == 'tool.result':
             result = data.get('result', {})
             if not isinstance(result, dict): return {}
@@ -487,7 +580,7 @@ class Telegram:
                                 with self.store.db:
                                     self.store.db.execute('INSERT INTO events(room,task,kind,data,created) VALUES(?,?,?,?,?)', (event['room'],event['task'],'telegram.image',encode({'id':image['id']}),time.time()))
                                     self.store.db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)', ('tg:'+key,encode(True)))
-                eligible = event['kind'] in {'assistant.final','approval','question','telegram.image'} or (event['kind']=='task.status' and data.get('status') in {'failed','paused'}) or (event['kind']=='tool.result' and isinstance(data.get('result'),dict) and bool(data['result'].get('output')))
+                eligible = (event['kind']=='message.reaction' and data.get('actor')=='agent') or event['kind'] in {'assistant.final','approval','question','telegram.image'} or (event['kind']=='task.status' and data.get('status') in {'failed','paused'}) or (event['kind']=='tool.result' and isinstance(data.get('result'),dict) and bool(data['result'].get('output')))
                 if not eligible:
                     self.put('event_cursor', max(cursor,event['seq']))
                     continue
@@ -518,7 +611,10 @@ class Telegram:
     async def delivery_loop(self):
         while True:
             if self.config.data['telegram_token']:
-                try: await self.outbox()
+                try:
+                    self.intake.flush()
+                    self.media.flush()
+                    await self.outbox()
                 except asyncio.CancelledError: raise
                 except Exception: self.last_error='Telegram delivery needs attention.'
             await asyncio.sleep(.35)
@@ -534,13 +630,23 @@ class Telegram:
         while True:
             if self.config.data['telegram_token']:
                 try:
-                    updates = await self.api('getUpdates', {'offset': self.kv('offset', 0), 'timeout': 1, 'allowed_updates': ['message', 'callback_query']})
+                    route = self.intake.route_identity()
+                    updates = await self.api('getUpdates', {'offset': self.kv('offset', 0), 'timeout': 1, 'allowed_updates': ['message', 'edited_message', 'callback_query', 'message_reaction']})
+                    if route != self.intake.route_identity(): continue
                     for update in updates:
-                        try: await self.handle(update)
+                        try:
+                            message = update.get('message') or {}
+                            text = message.get('text','')
+                            if self.authorized_sender(update) and text.startswith('/'):
+                                from .telegram_intake import is_stop
+                                if not is_stop(text):
+                                    self.intake.flush(chat=str(message['chat']['id']),force=True)
+                                    self.media.flush(chat=str(message['chat']['id']),force=True)
+                            if not self.intake.offer(update): await self.handle(update)
                         except ValueError as e:
-                            msg = update.get('message', update.get('callback_query', {}).get('message', {}))
+                            msg = update.get('message') or update.get('edited_message') or update.get('callback_query', {}).get('message', {})
                             chat = str(msg.get('chat', {}).get('id', ''))
-                            if self.store.one('SELECT id FROM channels WHERE id=?', ('telegram:' + chat,)): await self.send(chat, str(e))
+                            if self.authorized_sender(update): await self.send(chat, self.runtime.safe_error(e))
                         self.put('offset', update['update_id'] + 1)
                     self.last_error = None
                 except asyncio.CancelledError: raise

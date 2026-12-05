@@ -11,4 +11,8 @@ assert.equal(context.scheduleLabel({...job,due:200}), 'Paused');
 assert.equal(context.scheduleCompleted({...job,due:200}), false);
 assert.equal(context.scheduleLabel({...job,interval:3600}), 'Paused');
 assert.equal(context.scheduleCompleted({...job,enabled:1}), false);
+assert.equal(context.scheduleLabel({...job,id:'skipped-reminder',last_skip:{occurrence:100}}),'Skipped');
+const calendar={...job,enabled:1,recurrence:{frequency:'weekly',weekdays:[0,4],time:'09:00',timezone:'Europe/Warsaw'}};
+assert.ok(context.scheduleLabel(calendar).includes('Mon, Fri 09:00 Europe/Warsaw'));
+assert.equal(context.scheduleCompleted({...calendar,enabled:0}),false);
 console.log('Schedule labels: previous runs do not mark a rescheduled, paused reminder completed.');

@@ -1,3 +1,4 @@
+from .usage import report as report_usage
 """Stateless native inference transports with durable tool and signature history."""
 import copy
 import json
@@ -205,6 +206,7 @@ async def read_anthropic(response, emit):
     content, partial, stop, done = {}, {}, None, False
     async for event in events(response):
         kind = event.get('type')
+        report_usage(emit, event.get('usage') or event.get('message', {}).get('usage'))
         if kind == 'error': raise ModelError('stream', 'The model stream failed. No action was replayed.')
         if kind == 'content_block_start': content[event['index']] = copy.deepcopy(event['content_block'])
         elif kind == 'content_block_delta':
@@ -239,6 +241,7 @@ async def read_anthropic(response, emit):
 async def read_gemini(response, emit):
     parts, finish = [], None
     async for event in events(response):
+        report_usage(emit, event.get('usageMetadata'))
         if event.get('error'): raise ModelError('stream', 'The model stream failed. No action was replayed.')
         if event.get('promptFeedback', {}).get('blockReason'): raise ModelError('blocked', 'The model declined this request.')
         for candidate in event.get('candidates', [])[:1]:
@@ -269,6 +272,7 @@ async def read_responses(response, emit):
         elif kind == 'response.completed': final = event.get('response'); break
     if not final or final.get('status') != 'completed':
         raise ModelError('stream', 'The model stream ended before a completion marker; task preserved.')
+    report_usage(emit, final.get('usage'))
     output = final.get('output', [])
     calls, text, reasoning = [], [], []
     for item in output:

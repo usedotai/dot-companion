@@ -30,7 +30,7 @@ class StateTests(unittest.TestCase):
                 old.execute('CREATE TABLE legacy(value TEXT)');old.execute("INSERT INTO legacy VALUES('preserved')")
             store=Store(path)
             self.assertEqual(store.one('SELECT value FROM legacy')['value'],'preserved')
-            backup=Path(home)/'backups/before-schema-1.sqlite'
+            backup=Path(home)/'backups/before-schema-2.sqlite'
             self.assertTrue(backup.exists())
             with sqlite3.connect(backup) as old:
                 self.assertEqual(old.execute('PRAGMA user_version').fetchone()[0],0)

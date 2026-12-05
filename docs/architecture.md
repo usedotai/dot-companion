@@ -21,7 +21,7 @@ Browser UI       Telegram worker       Coding-agent stdio bridge
 1. A client submits a message and its conversation, reply and workspace context.
 2. The runtime persists the task and its allowed tool set.
 3. Context assembly retrieves relevant memories, retained conversation and any applicable summary. Model adapters normalize streaming responses and tool calls.
-4. Tools validate arguments and create an approval tied to the proposed effect. The runtime suspends that action until a decision arrives.
+4. Tools validate arguments. Actions that require approval create a decision tied to the proposed effect; the runtime suspends that action until a decision arrives. Read-only tools can proceed within their existing scope.
 5. Execution records tool results and checkpoints. Results feed the next model step; conversation events stream to clients.
 6. Completion, cancellation or failure persists independently of channel delivery.
 
@@ -33,6 +33,10 @@ Compaction creates a working summary without deleting the original conversation.
 
 Steering is accepted at eligible action boundaries. Unstarted tool calls receive skipped results, maintaining protocol pairing. Already committed effects stay committed. Repeated identical calls are bounded, with exemptions for legitimate waiting and observation. Delegation intersects parent restrictions with the child's tool set, limits depth and child count, and cascades cancellation.
 
+Each conversation accepts up to 20 queued tasks and each active task up to 20 unconsumed steering messages. The runtime caps total queued, running and waiting tasks at 256. At most 12 execution slots run concurrently; parents waiting for children release their slot so a full set of delegating parents cannot starve the child queue. Root admission remains bounded while parents wait. A full queue defers an automatic schedule occurrence rather than losing it. Direct reminders do not consume model execution slots.
+
+Every model round budgets the system prompt, complete tool schemas and projected message history. When necessary, active compaction replaces only the working checkpoint with a bounded summary, exact task and steering anchors, and the latest complete call/result group. Original messages remain in SQLite. An oversized latest result fails explicitly rather than dropping its tool identity or replaying effects. The estimate uses conservative UTF-8 bytes and reserved image space, not an exact provider tokenizer.
+
 ## Tools and trust
 
 Search normalizes supported provider results, bounds response size and runtime, and caches briefly by configuration fingerprint. Browser sessions have isolated profiles. Native input requires a current observation bound to the task and verified app process. Optional task-scoped app approvals expire with the task; they do not grant another app or task access.
@@ -43,7 +47,9 @@ The local control token protects API and artifact routes. Origin and Host valida
 
 SQLite stores original messages, tasks, checkpoints, action decisions, schedules, memories and delivery receipts. Additive migrations back up existing state before upgrading it. Configuration writes use a temporary owner-only file and atomic replacement.
 
-Schedules track execution separately from delivery. Delivery receipts distinguish pending, sending, sent, failed and unknown per destination. Recovery marks abandoned sends unknown rather than assuming failure and sending again. This is conservative recovery, not distributed exactly-once delivery.
+Schedules track execution separately from delivery. Delivery receipts distinguish pending, sending, sent, failed, unknown and user-confirmed per destination. Recovery marks abandoned sends unknown rather than assuming failure and sending again. User confirmation clears an uncertain delivery warning without contacting Telegram. This is conservative recovery, not distributed exactly-once delivery.
+
+The Telegram text buffer seals batch membership before submitting a task. Stable source identities recover a crash between task submission and receipt persistence. Sender, bot configuration and project ownership are checked again at dispatch. Pending intake text is stored in the same local state database as conversation history. Photo albums and general attachment ingestion are not implemented by this text buffer.
 
 ## Extension boundaries
 

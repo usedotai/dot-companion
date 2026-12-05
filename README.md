@@ -14,32 +14,36 @@ Dot Companion is a self-hosted personal agent. Give it a name and a character, t
 
 Use a **Dot API key**, connect another provider, or run models locally with **Ollama**. Your model choice is independent of your conversation, tools and memory.
 
-<p align="center"><img src="docs/media/conversation.png" alt="Dot Companion reading a local skill in its persistent conversation" width="560"></p>
+<p align="center"><img src="docs/media/first-success.png" alt="Dot Companion creating and reviewing plant.md from the first-success prompt" width="920"></p>
 
 ## What you can do
 
-**Ask once. Keep the context.** Reply to an earlier message, save a preference, change direction mid-task or pick up the conversation from Telegram. Original history stays available when working context is compacted.
+**Ask once. Keep the context.** Reply to an earlier message, save a preference, change direction mid-task or pick up the conversation from Telegram. Dot can search original messages after working context is compacted.
 
-**Let it use your computer.** The macOS helper returns fresh screenshots and accessibility data, checks the target app before input and supports an approval scoped to one app for one task. Browser work uses a separate Chrome profile with a handoff for sign-in.
+**Let it use your computer.** The macOS helper returns fresh screenshots and accessibility data, checks the target app before input and supports an approval scoped to one app for one task. Browser work uses a separate Chrome profile, observation-bound element references, owned tabs and a handoff that pauses automation while you sign in.
 
 **Put your coding tools to work.** Connect an installed coding CLI for a supervised session, or expose Companion's task tools to another agent over stdio. Delegated actions still come back through Companion's approvals. See [supported agents and compatibility limits](docs/coding-agents.md).
 
-**Make it useful tomorrow, too.** Save memories with provenance. Set a reminder that needs no model call at delivery. Schedule a recurring task. Install the user login service so the conversation remains available with the browser tab closed.
+**Make it useful tomorrow, too.** Save memories with provenance. Set a reminder that needs no model call at delivery. Schedule a daily or weekly task in your timezone. Install the user login service so the conversation remains available with the browser tab closed.
 
-**Bring your own workflows.** Add trusted `SKILL.md` folders. Skills are loaded on demand, with bounded discovery and content hashes. They provide instructions, not new permissions.
+**Keep what works.** Ask Dot to save a useful workflow as a local skill. Review it before saving. Skills load on demand with prerequisites, bounded discovery and resource hashes. Persistent task plans survive working-context compaction.
 
 ## Get started
 
 This is a **source alpha**, with macOS as the primary tested platform. There is no signed consumer installer or public automatic-update feed yet.
 
-You need Python 3.13 for the tested dependency lock. From a reviewed checkout or extracted source archive:
+You need Python 3.13 for the tested dependency lock and Git to clone the source:
 
 ```sh
+git clone https://github.com/usedotai/dot-companion.git
+cd dot-companion
 python3 scripts/install.py
 ~/.local/share/dot-companion/dot-companion --open
 ```
 
 Choose a name, character, provider and model. Hosted inference can incur provider charges, including the first introduction. With Ollama, select the local server and an installed tool-capable model. No Dot account is required.
+
+Browser control needs an installed Chrome; native Mac control also needs Apple command-line developer tools. Follow [browser setup](docs/browser.md) and [computer access](docs/computer.md) when enabling them.
 
 Your private launch link is saved in `~/.dot-companion/launch-url.txt`. Do not share it. [Installation, updates and rollback →](docs/install.md)
 
@@ -49,7 +53,7 @@ Start with a small, visible result:
 
 > Make a tiny care guide for my desk plant, Sproutacus. Save it as plant.md.
 
-Review and approve the file. Open it in the conversation, then reply to refine it. This workflow was exercised in the earlier local alpha acceptance run.
+Review and approve the file. Open it in the conversation, then reply to refine it.
 
 Then try an image search, a reminder or an app task:
 
@@ -65,7 +69,7 @@ Computer control requires macOS permissions and a separate in-app approval. You 
 
 1. Create your own Telegram bot with **@BotFather**.
 2. Enter its token in **Connections → Telegram**.
-3. Pair your private chat and confirm the account in Companion.
+3. Send the displayed pairing command in a private chat with your bot.
 
 Send tasks, switch models, inspect progress and answer approvals. The navigation menu stays available between replies. Optional voice messages use the audio endpoint you configure. Your computer must remain awake and Companion must remain running. [Telegram setup →](docs/telegram.md)
 
@@ -106,6 +110,7 @@ Default credentials use owner-only files. OS storage is optional. Approved host 
 | [Computer access](docs/computer.md) | [Skills](docs/skills.md) | [Verification](docs/verification.md) |
 | [Browser](docs/browser.md) | [Coding agents](docs/coding-agents.md) | [Changes](CHANGELOG.md) |
 | [Telegram](docs/telegram.md) · [Gmail](docs/gmail.md) | [Voice](docs/voice.md) | [Third-party notices](THIRD_PARTY_NOTICES.md) |
-| [Configuration](docs/configuration.md) | [Isolation and credentials](docs/isolation.md) | [Troubleshooting](docs/troubleshooting.md) |
+| [Configuration](docs/configuration.md) | [Files and processes](docs/execution.md) | [Troubleshooting](docs/troubleshooting.md) |
+| [Task plans](docs/task-plans.md) | [Isolation and credentials](docs/isolation.md) | [Roadmap](ROADMAP.md) |
 
-MIT-licensed. Required upstream attribution is retained. The source distribution excludes private state, credentials and reference-app bundles.
+Built in the open. MIT-licensed. Contributions welcome. Required upstream attribution is retained. The source distribution excludes private state, credentials and reference-app bundles.

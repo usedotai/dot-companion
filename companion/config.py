@@ -7,7 +7,7 @@ from .providers import endpoint, model_configured
 DEFAULTS = {
     "avatar": "ember", "name": "Dot", "appearance": "coral", "onboarding_complete": False, "base_url": "https://api.usedot.xyz/agent/v1",
     "model": "dot-kimi-k2-6", "api_key": "", "api_protocol": "chat_completions", "max_steps": 32,
-    "context_chars": 60000, "output_tokens": 4096,
+    "context_chars": 60000, "output_tokens": 4096, "reasoning_effort": "default",
     "instructions": "", "search_url": "", "search_key": "",
     "telegram_token": "", "google_client_id": "", "google_client_secret": "",
     "gmail_tokens": {}, "browser_enabled": False, "computer_enabled": False,
@@ -15,9 +15,9 @@ DEFAULTS = {
     "voice_model": "", "transcription_model": "",
     "voice_enabled": False, "voice_api_key": "", "voice_name": "alloy",
     "skills_dirs": [], "harness_kind": "custom",
-    "command_sandbox": "host", "sandbox_image": "alpine:3.21", "sandbox_network": False,
+    "provider_profiles": {}, "command_sandbox": "host", "sandbox_image": "alpine:3.21", "sandbox_network": False,
 }
-SECRETS = {"api_key", "search_key", "telegram_token", "google_client_secret", "gmail_tokens", "local_token", "voice_api_key"}
+SECRETS = {"api_key", "search_key", "telegram_token", "google_client_secret", "gmail_tokens", "local_token", "voice_api_key", "provider_profiles"}
 
 
 class Config:
@@ -31,6 +31,7 @@ class Config:
         if self.data.get('_credential_revision'):
             from .credentials import read
             loaded = read(self.home, self.data['_credential_revision'])
+            loaded.setdefault('provider_profiles', {})
             if not SECRETS.issubset(loaded) or not isinstance(loaded.get('local_token'), str) or not loaded['local_token']:
                 raise ValueError('Stored credentials are incomplete. Restore the credential snapshot before continuing.')
             self.data.update({k:v for k,v in loaded.items() if k in SECRETS})
@@ -58,7 +59,9 @@ class Config:
             self._secret_snapshot = {k:self.data.get(k) for k in SECRETS}
 
     def public(self):
+        from .provider_profiles import summaries
         return {**{k: v for k, v in self.data.items() if k not in SECRETS and not k.startswith('_')},
+                "model_profiles": summaries(self),
                 "credential_store": "os" if self.data.get('_credential_revision') else "file",
                 "voice_api_key_saved": bool(self.data.get('voice_api_key')),
                 "connected": model_configured(self.data), "api_configured": model_configured(self.data),
@@ -77,7 +80,7 @@ class Config:
         for k, v in values.items():
             if k == 'clear_search_key':
                 continue
-            if k not in DEFAULTS or k == "gmail_tokens":
+            if k not in DEFAULTS or k in {"gmail_tokens", "provider_profiles"}:
                 raise ValueError("Unknown setting")
             if k in SECRETS and v == "":
                 continue
@@ -109,6 +112,13 @@ class Config:
             proposed['voice_api_key'] = values.get('voice_api_key', '').strip()
         if proposed['api_protocol'] == 'ollama' and proposed['base_url'].rstrip('/').endswith('/v1'):
             raise ValueError('Use the Ollama server URL without /v1')
+        from .reasoning import EFFORTS
+        if proposed['reasoning_effort'] not in ('default', *EFFORTS):
+            raise ValueError('Choose an available reasoning level')
+        if any(proposed[k] != self.data[k] for k in ('base_url', 'api_protocol', 'model')) and 'reasoning_effort' not in values:
+            proposed['reasoning_effort'] = 'default'
+        if proposed['api_protocol'] != 'chat_completions' and proposed['reasoning_effort'] != 'default':
+            raise ValueError('Reasoning controls need an explicit Chat Completions model capability. Use Default for this API format.')
         route_changed = any(proposed[k] != self.data[k] for k in ('base_url', 'api_protocol'))
         if route_changed:
             # A saved credential belongs to its exact endpoint and protocol.

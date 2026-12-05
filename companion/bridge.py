@@ -18,6 +18,9 @@ TOOL_LIST = [
 class Bridge:
  def __init__(self,home,port):
   config=json.loads((Path(home).expanduser()/'config.json').read_text())
+  if config.get('_credential_revision'):
+   from .credentials import read
+   config.update(read(Path(home).expanduser().resolve(), config['_credential_revision']))
   self.token=config['local_token'];self.base=f'http://127.0.0.1:{port}/api/'
  async def api(self,path,body=None):
   async with aiohttp.ClientSession(headers={'Authorization':'Bearer '+self.token},timeout=aiohttp.ClientTimeout(total=30)) as s:
@@ -45,7 +48,7 @@ class Bridge:
   if not isinstance(params,dict):return {'jsonrpc':'2.0','id':ident,'error':{'code':-32602,'message':'Invalid parameters'}}
   if ident is None:return None
   try:
-   if method=='initialize':result={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'dot-companion','version':'0.1.0a2'}}
+   if method=='initialize':result={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'dot-companion','version':'0.1.0a6'}}
    elif method=='ping':result={}
    elif method=='tools/list':result={'tools':TOOL_LIST}
    elif method=='tools/call':

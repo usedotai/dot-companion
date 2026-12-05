@@ -74,6 +74,10 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         t = self.runtime.submit(self.room, 'write'); await self.wait(t, {'waiting'})
         a = self.store.one('SELECT * FROM actions WHERE task=?', (t,)); self.store.approve(a['id'], False, a['fingerprint'])
         await self.wait(t, {'done'}); self.assertFalse((self.workspace / 'x').exists())
+        tool = next(m for m in self.model.seen[-1] if m.get('role') == 'tool')
+        result = json.loads(tool['content'])
+        self.assertEqual(result['status'], 'declined')
+        self.assertNotIn('expired', result['error'])
 
     async def test_expired_approval(self):
         t = self.store.task(self.room, 'test', 'test'); self.store.set_status(t, 'waiting')

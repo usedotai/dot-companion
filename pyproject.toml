@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dot-companion"
-version = "0.1.0a5"
+version = "0.1.0a6"
 description = "A persistent, self-hosted personal agent"
 readme = "README.md"
 license = "MIT"

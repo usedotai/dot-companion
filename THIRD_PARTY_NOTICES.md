@@ -29,3 +29,49 @@ See `docs/assets.md` and `docs/asset-manifest.json`. No extracted reference-app 
 ## December 2026 platform work
 
 Background operation, bounded local skills and persistent external-agent sessions were independently implemented after reviewing OpenClaw's [skills](https://docs.openclaw.ai/tools/skills), [ACP agents](https://docs.openclaw.ai/tools/acp-agents) and [sandboxing](https://docs.openclaw.ai/gateway/sandboxing) documentation. These additions do not vendor OpenClaw code or require its runtime. The earlier pinned adaptations and their license remain listed above. Provider wire formats and coding-agent protocol references are documented in the corresponding guides.
+
+## Telegram intake review, 5 December 2026
+
+The stop-phrase policy in `companion/telegram_intake.py` is adapted from
+`src/auto-reply/reply/abort-trigger-text.ts` at OpenClaw revision
+`9e1d7e627d849dcd2bf8bee8a20c83d3b12dc1ee`. It retains whole-message matching,
+whitespace normalization and multilingual stop words. Companion restricts
+cancellation to the paired sender and current project. Copyright (c) 2026
+OpenClaw Foundation, MIT; see `licenses/OpenClaw-MIT.txt`.
+
+Quoted-message routing and unsupported-attachment feedback are independent Python
+implementations using Companion's existing delivery receipts and conversation IDs.
+Attachment feedback is not inbound media support.
+
+## Runtime and Telegram continuation, 5 December 2026
+
+The following implementation paths were inspected at OpenClaw revision
+`9e1d7e627d849dcd2bf8bee8a20c83d3b12dc1ee`, under the MIT notice retained above.
+Companion uses independent Python code and its existing SQLite runtime. No
+upstream framework, assets or credentials were copied.
+
+| Upstream source | Companion source | Purpose and difference |
+| --- | --- | --- |
+| `extensions/telegram/src/bot-handlers.inbound-buffer.ts` | `companion/telegram_buffer.py` | Bounded text collection and stop bypass. Companion persists sealed membership and stable submission identities; this does not add upstream media hydration or albums. |
+| `extensions/telegram/src/send-actions.ts`, `extensions/telegram/src/bot-handlers.event-bindings.ts` | `companion/telegram_reactions.py`, `telegram.py` | Native reactions with private sender and known-message checks. Unknown sends are not blindly retried. |
+| `src/auto-reply/reply/queue/settings.ts`, `src/auto-reply/reply/queue/enqueue.ts` | `companion/runtime.py` | Explicit pending-work bounds. Companion rejects overflow instead of silently dropping accepted work. |
+| `src/agents/context-window-guard.ts` | `companion/context_budget.py` | Per-round request budgeting. Companion retains exact task anchors and complete latest tool exchanges in checkpoint-only compaction. |
+
+The parent/child scheduling repair and delivery reconciliation UI were designed
+for Companion's own runtime and receipts. Source comparison identified the gaps;
+fixture tests establish the behavior implemented here.
+
+## December 5 reference comparison
+
+Original Python implementations of conversation recall, stale text-write detection and private-state diagnostics were informed by behavior inspected in Hermes Agent (`75e05d827aea2375bfd967401c054c7fe394e9d8`, `tools/session_search_tool.py`, `tools/file_tools_write_guards.py`) and OpenClaw (`2794be9d12f0813650e31173e472c81a99c51598`, `src/security/audit-fs.ts`). These additions do not include verbatim upstream implementation code or add their framework dependencies. Existing upstream license notices remain intact.
+
+
+## Telegram media and revisions, 5 December 2026
+
+Original Python code in `telegram_media.py`, `telegram_edits.py` and `telegram_pages.py` was informed by OpenClaw's bounded album collection and delivery behavior at revision `2794be9d12f0813650e31173e472c81a99c51598` (`extensions/telegram/src/bot-handlers.inbound-media.ts`, `extensions/telegram/src/draft-stream-message.ts`) and Hermes Agent's authenticated edited-message events at revision `75e05d827aea2375bfd967401c054c7fe394e9d8` (`plugins/platforms/telegram/adapter.py`). No upstream implementation code was copied. The existing MIT notices remain intact. Companion's edit-as-steer policy is an independent design, not a claim that upstream uses the same policy.
+
+### Browser controls and model metadata, 5 December 2026
+
+The original Python implementations in `browser.py` and `browser_policy.py` were informed by OpenClaw's observation-reference and operator-takeover contracts at revision `2794be9d12f0813650e31173e472c81a99c51598` (`extensions/browser/src/browser/pw-role-snapshot.ts`, `extensions/browser/src/browser-tool.operator-control.ts`, `extensions/browser/src/browser-tool.schema.ts`) and Hermes Agent's network-policy ordering at revision `75e05d827aea2375bfd967401c054c7fe394e9d8` (`tools/browser_url_policy.py`). Companion uses its own element-handle lifecycle, task-owned handoff storage and browser request checks. It does not vendor either browser framework.
+
+`model_metadata.py` is an original bounded in-memory cache, informed by Hermes Agent's separation and invalidation of model metadata (`agent/model_metadata_cache.py`, the same pinned revision). Companion does not copy its persistent-cache implementation or model-name overrides. Reasoning options come only from the connected provider's explicit catalog declarations. These additions contain no copied upstream implementation code.

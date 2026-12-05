@@ -21,11 +21,7 @@ node --check companion/static/app.js
 node --check companion/static/platform.js
 node --check companion/static/onboarding.js
 node --check companion/static/character.js
-node tests/test_markdown_table.cjs
-node tests/test_character_gaze.cjs
-node tests/test_approval_target.cjs
-node tests/test_dialog_lifecycle.cjs
-node tests/test_schedule_labels.cjs
+node --test tests/*.cjs
 .venv/bin/python -m build --no-isolation
 .venv/bin/python scripts/check_distribution.py dist
 ```

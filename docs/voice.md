@@ -31,7 +31,7 @@ This is bounded record-and-transcribe dictation. It is not a continuous realtime
 
 Pair a private Telegram chat first, then send a voice message shorter than two minutes and 20 MB. Companion transcribes it and submits the words as a normal task in that chat. A transcript beginning with `/` stays task text; it cannot execute bot commands. Existing computer, file and account approvals still apply.
 
-Use `/voice on` for spoken replies and `/voice off` for text. Speech replies arrive as native MP3 attachments. Long answers and code remain downloadable text documents. If speech generation fails before delivery, the text reply includes a short explanation. A Telegram delivery with an uncertain result is not automatically replayed.
+Use `/voice on` for spoken replies and `/voice off` for text. Speech replies arrive as native MP3 attachments. Long prose uses message pages; long code remains a downloadable Markdown document. If speech generation fails before delivery, the text reply includes a short explanation. A Telegram delivery with an uncertain result is not automatically replayed.
 
 ## Privacy and costs
 

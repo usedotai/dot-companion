@@ -126,3 +126,17 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
   self.assertIsNone(state['schedule_runs'][0]['delivery'])
   for path in ['/api/connections/model/test','/api/deliveries/1/retry']:
    self.assertEqual((await client.post(path,json={})).status,401)
+
+ async def test_unknown_delivery_requires_explicit_received_confirmation(self):
+  import time
+  app=create_app(self.config,model=ScriptModel([]));client=TestClient(TestServer(app));await client.start_server();self.resources.append(client)
+  headers={'Authorization':'Bearer '+self.config.data['local_token']};store=app['store']
+  store.run("INSERT INTO deliveries VALUES('7',987,'unknown',NULL,'Timeout',?)",(time.time(),))
+  path='/api/deliveries/987/confirm'
+  self.assertEqual((await client.post(path,json={'destination':'7','received':True})).status,401)
+  self.assertEqual((await client.post(path,headers=headers,json={'destination':'7','received':False})).status,400)
+  self.assertEqual((await client.post('/api/deliveries/987/retry',headers=headers,json={'destination':'7'})).status,400)
+  result=await client.post(path,headers=headers,json={'destination':'7','received':True})
+  self.assertEqual(result.status,200)
+  self.assertEqual(store.one('SELECT status FROM deliveries WHERE event=987')['status'],'confirmed')
+  self.assertEqual((await client.post(path,headers=headers,json={'destination':'7','received':True})).status,400)

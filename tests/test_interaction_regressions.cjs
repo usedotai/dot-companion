@@ -27,10 +27,11 @@ async function checkDraft(mode) {
 
 class Node {
   constructor(tag,text,cls){this.tag=tag;this.textContent=text;this.className=cls;this.children=[];this.hidden=false;this.dataset={};this.isConnected=true;}
-  append(...nodes){this.children.push(...nodes);}
+  append(...nodes){for(const node of nodes)if(node&&typeof node==='object')node.parent=this;this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   setAttribute(name,value){this[name]=value;}
   querySelector(){return {hidden:false};}
+  closest(tag){let node=this;while(node&&node.tag!==tag)node=node.parent;return node;}
 }
 function flatten(node){return [node,...node.children.flatMap(flatten)];}
 function checkReplyAttachments(){
@@ -60,7 +61,7 @@ async function checkSchedule(resumeIntent){
   const calls=[];let modal;
   const c=context({state:{schedules:[job],schedule_runs:[]},Date,Number,Math,
     el:(...args)=>new Node(...args),button:(text,run)=>{const n=new Node('button',text);n.run=run;return n;},
-    field:(form,label,name,value)=>{form.values||={};form.values[name]=value;},
+    field:(form,label,name,value)=>{form.values||={};form.values[name]=value;const wrapper=new Node('label'),input=new Node('input');wrapper.append(input);form.append(wrapper);return input;},
     FormData:class{constructor(form){return Object.entries({...form.values,due:'2099-01-01T10:00',interval:'0'});}},
     scheduleCompleted:()=>false,scheduleLabel:()=> 'Paused',showSchedules(){},showTask(){},$:()=>({open:true}),
     showModal:(title,nodes)=>{modal=nodes[0];},refresh:async()=>{},toast:error=>{throw Error(error);},
@@ -132,7 +133,7 @@ async function checkScheduleCompletion(mode){
  const job={id:'reminder',room:'room',kind:'reminder',prompt:'Stretch',due:1,enabled:0,interval:0};
  const c=context({state:{schedules:[job],schedule_runs:[]},Date,Number,Math,
   el:(...args)=>new Node(...args),button:(text,run)=>{const n=new Node('button',text);n.run=run;return n;},
-  field:(form,label,name,value)=>{form.values||={};form.values[name]=value;},
+  field:(form,label,name,value)=>{form.values||={};form.values[name]=value;const wrapper=new Node('label'),input=new Node('input');wrapper.append(input);form.append(wrapper);return input;},
   FormData:class{constructor(form){return Object.entries({...form.values,due:'2099-01-01T10:00',interval:'0'});}},
   scheduleCompleted:()=>false,scheduleLabel:()=> 'Paused',showSchedules(){},showTask(){},$:()=>modal,
   showModal:(title,nodes)=>{modalBody=nodes[0];shows++;},refresh:async()=>{},toast:error=>{throw Error(error);},api:()=>gate,
@@ -171,10 +172,29 @@ function checkAppearanceValidation(){
  name.value='Mochi';assert.equal(c.validateName(),true);assert.equal(name.attrs['aria-invalid'],'false');assert.equal(error.hidden,true);
 }
 
+async function checkCalendarWeekdayChoices(){
+ let body,payload;
+ const job={id:'calendar',room:'room',kind:'reminder',prompt:'Review',due:Date.now()/1000+3600,enabled:1,interval:0,recurrence:{frequency:'weekly',timezone:'Europe/Warsaw',time:'09:00',weekdays:[0,4]}};
+ const c=context({state:{schedules:[job],schedule_runs:[]},Date,Number,Math,
+  el:(...args)=>new Node(...args),button:(text,run)=>{const n=new Node('button',text);n.run=run;return n;},
+  field:(form,label,name,value)=>{form.values||={};form.values[name]=value;const wrapper=new Node('label'),input=new Node('input');wrapper.append(input);form.append(wrapper);return input;},
+  FormData:class{constructor(form){return Object.entries({...form.values,catch_up:'skip',grace_seconds:'120'});}},
+  scheduleCompleted:()=>false,scheduleLabel:()=> 'Weekly',showSchedules(){},showTask(){},$:()=>({open:true}),
+  showModal:(title,nodes)=>{body=nodes[0];},refresh:async()=>{},toast:error=>{throw Error(error);},api:async(path,data)=>{payload=data;return job;},
+ },extract('function showSchedule(', 'function outputLink('));
+ c.showSchedule(job,true);
+ const nodes=flatten(body),form=nodes.find(n=>n.tag==='form'),days=nodes.filter(n=>n['aria-pressed']!==undefined);
+ assert.equal(days.length,7);assert.equal(days[0]['aria-label'],'Monday');assert.equal(days[0]['aria-pressed'],'true');assert.equal(days[1]['aria-pressed'],'false');
+ await days[0].run();await days[1].run();
+ assert.equal(days[0]['aria-pressed'],'false');assert.equal(days[1]['aria-pressed'],'true');
+ await form.onsubmit({preventDefault(){}});
+ assert.deepEqual(Array.from(payload.recurrence.weekdays),[1,4]);assert.equal(payload.recurrence.timezone,'Europe/Warsaw');assert.equal(payload.catch_up,'skip');
+}
+
 (async()=>{
   for(const mode of ['unchanged','edited','reply-switch','reply-switch-edited']) await checkDraft(mode);
   checkReplyAttachments();
-  await checkSchedule(true);await checkSchedule(false);
+  await checkSchedule(true);await checkSchedule(false);await checkCalendarWeekdayChoices();
   for(const mode of ['closed-before-save','closed','replaced','current']) await checkConnectionDialog(mode);
   await checkConnectionDialog('current',false);checkAppearanceValidation();
   await checkSearchRemovalKeepsDraft();await checkProviderCompletion('current');await checkProviderCompletion('replaced');

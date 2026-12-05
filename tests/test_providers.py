@@ -115,7 +115,7 @@ class ProviderHTTPTests(unittest.IsolatedAsyncioTestCase):
         before=self.config.path.read_bytes()
         client=TestClient(TestServer(create_app(self.config)));await client.start_server();self.resources.append(client)
         headers={'Authorization':'Bearer '+self.config.data['local_token']}
-        draft={'base_url':target,'api_protocol':'ollama','model':'discover'}
+        draft={'base_url':target,'api_protocol':'ollama','model':'discover','reasoning_effort':'default'}
         self.assertEqual((await client.post('/api/models/discover',json=draft)).status,401)
         response=await client.post('/api/models/discover',json=draft,headers=headers)
         self.assertEqual(response.status,200);self.assertEqual((await response.json())['data'][0]['id'],'local-model')

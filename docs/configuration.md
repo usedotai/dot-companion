@@ -27,7 +27,7 @@ The tested lock includes the browser dependency. For a minimal installation made
 python -m pip install '.[browser]'
 ```
 
-Google Chrome must already be installed. The native macOS helper is built from included source when required and needs Apple's command-line developer tools. The fallback computer extra is experimental and has not received equivalent live acceptance. No consumer installer, automatic update service or background daemon is included in this alpha.
+Google Chrome must already be installed. The native macOS helper is built from included source when required and needs Apple's command-line developer tools. The fallback computer extra is experimental and has not received equivalent live acceptance. No consumer installer or automatic update service is included in this alpha. An optional user login service can keep the local server running; see [Install and update](install.md).
 
 ## Platform additions
 

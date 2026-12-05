@@ -5,6 +5,7 @@ import aiohttp
 from .reliability import ModelError, model_error
 from .providers import endpoint, model_configured
 from . import ollama, native_protocols
+from .usage import report as report_usage
 
 
 def uses_dot_api(config):
@@ -32,7 +33,11 @@ class Model:
     def base(self):
         return endpoint(self.config.data['base_url'])
 
-    async def models(self):
+    async def models(self, refresh=True):
+        if refresh:
+            from .model_metadata import current_cache
+            cache = current_cache()
+            cache.invalidate(cache.key(self.base(), 'reasoning-chat-completions', self.config.data.get('api_key', ''), '')[0])
         if self.config.data.get('api_protocol') == 'ollama': return await ollama.models(self)
         if self.config.data.get('api_protocol') in native_protocols.PROTOCOLS: return await native_protocols.models(self)
         async with aiohttp.ClientSession() as session:
@@ -96,12 +101,28 @@ class Model:
     async def _complete_once(self, messages, model, tools=None, emit=None):
         if not model_configured({**self.config.data, 'model': model}):
             raise ValueError("Add your API key in Settings")
+        effort = self.config.data.get('reasoning_effort', 'default')
+        reasoning_parameters = {}
+        if effort != 'default':
+            if self.config.data.get('api_protocol') != 'chat_completions':
+                raise ValueError('Use Default reasoning for this API format')
+            from .model_metadata import current_cache
+            from .reasoning import parameters
+            cache = current_cache()
+            key = cache.key(self.base(), 'reasoning-chat-completions', self.config.data.get('api_key', ''), model)
+            async def catalog_item():
+                catalog = await self.models(refresh=False)
+                item = next((item for item in catalog.get('data', []) if item.get('id') == model), {})
+                return {key: [value for value in item[key][:32] if isinstance(value, str) and len(value) < 80]
+                        for key in ('supported_reasoning_efforts', 'reasoning_efforts', 'supported_parameters')
+                        if isinstance(item.get(key), list)}
+            reasoning_parameters = parameters(await cache.get(key, catalog_item), effort)
         if self.config.data.get('api_protocol') == 'ollama':
             return await ollama.complete(self, messages, model, tools, emit)
         if self.config.data.get('api_protocol') in native_protocols.PROTOCOLS:
             return await native_protocols.complete(self, messages, model, tools, emit)
         messages = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
-        body = {"model": model, "messages": messages, "stream": True, "max_tokens": self.config.data["output_tokens"]}
+        body = {"model": model, "messages": messages, "stream": True, "max_tokens": self.config.data["output_tokens"], **reasoning_parameters}
         if uses_dot_api(self.config):
             body["messages"] = session_messages(messages)
             # Search belongs in the tool transcript, not an invisible upstream pass.
@@ -121,6 +142,7 @@ class Model:
                     raise model_error(response.status, detail, response.headers.get('Retry-After'))
                 if "text/event-stream" not in response.headers.get("Content-Type", ""):
                     result = await response.json()
+                    report_usage(emit, result.get("usage"))
                     choice = result["choices"][0]
                     if choice.get("finish_reason") == "length":
                         raise ValueError("Model reached its output limit")
@@ -136,6 +158,7 @@ class Model:
                     data = json.loads(payload)
                     if "error" in data:
                         raise ModelError("stream", "The model stream returned an error. Work is saved; retry when ready.")
+                    report_usage(emit, data.get("usage"))
                     for choice in data.get("choices", []):
                         delta = choice.get("delta", {})
                         if choice.get("finish_reason"):

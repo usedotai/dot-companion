@@ -140,8 +140,13 @@ class VisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             async def screenshot(self, path):
                 self.count += 1
                 Path(path).write_bytes(png(self.count, 1))
+        class Session:
+            page = Page()
+            def sync_tabs(self): pass
+            async def execute(self, args, task): return {'url': self.page.url}
         fixture = SimpleNamespace(config=SimpleNamespace(home=self.home, data={'browser_enabled': True}),
-            browser_lock=asyncio.Lock(), playwright=object(), browser_rooms={'r': (None, Page())})
+            browser_lock=asyncio.Lock(), playwright=object(), browser_rooms={'r': Session()},
+            runtime=SimpleNamespace(store=SimpleNamespace(one=lambda *args: None)))
         first = await Tools.browser(fixture, {'action':'screenshot'}, {'id':self.task}, {'id':'r'})
         second = await Tools.browser(fixture, {'action':'screenshot'}, {'id':self.task}, {'id':'r'})
         self.assertNotEqual(first['artifact'], second['artifact'])

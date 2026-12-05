@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(require.resolve('../companion/static/providers.js'),'utf8');
+const code=source.slice(source.indexOf('function advertisedReasoning('),source.indexOf('function providerForm('));
+const context=vm.createContext({});vm.runInContext(code,context);
+const values=x=>Array.from(context.advertisedReasoning(x));
+assert.deepEqual(values({supported_parameters:['reasoning']}),[]);
+assert.deepEqual(values({supported_reasoning_efforts:['high','low','invented']}),['low','high']);
+assert.deepEqual(values({reasoning_efforts:'high'}),[]);
+assert.deepEqual(values({reasoning_efforts:['minimal','xhigh']}),['minimal','xhigh']);
+console.log('Reasoning options require explicit catalog values.');
