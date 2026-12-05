@@ -58,8 +58,14 @@ class SearchGroundingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_other_endpoints_do_not_receive_dot_extensions(self):
         self.config.data['base_url']='https://example.com/v1'
-        await self.model.complete([{'role':'user','content':'hello'}],'fixture')
+        await self.model.complete([{'role':'user','content':'hello'}],'fixture',tools=[{'type':'function','function':{'name':'computer'}}])
         self.assertNotIn('dot_parameters', self.requests[0])
+
+    async def test_dot_tools_request_real_agent_stream(self):
+        await self.model.complete([{'role':'user','content':'hello'}],'fixture',
+                                  tools=[{'type':'function','function':{'name':'computer'}}])
+        self.assertEqual(self.requests[0]['dot_parameters']['desktop_agent_stream'],'v1')
+        self.assertTrue(self.requests[0]['stream'])
 
     async def test_search_retains_verified_metadata_not_numbered_text_alone(self):
         result = await self.model.search('Where to eat?', 'chosen-model')

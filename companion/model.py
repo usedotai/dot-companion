@@ -108,7 +108,10 @@ class Model:
             body["dot_parameters"] = {"enable_web_search": "off", "enable_web_scraping": False}
         if tools:
             body["tools"] = tools
-        content, reasoning, calls, finish = "", "", {}, None
+            if uses_dot_api(self.config):
+                # Opt into the existing agent stream, including tool fragments.
+                body["dot_parameters"]["desktop_agent_stream"] = "v1"
+        content, reasoning, calls, finish, done = "", "", {}, None, False
         timeout = aiohttp.ClientTimeout(total=600, sock_read=90)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(self.base() + "/chat/completions", headers=self.headers(), json=body, allow_redirects=False) as response:
@@ -128,6 +131,7 @@ class Model:
                         continue
                     payload = line[5:].strip()
                     if payload == "[DONE]":
+                        done = True
                         break
                     data = json.loads(payload)
                     if "error" in data:
@@ -154,7 +158,7 @@ class Model:
                                 c["function"][k] += item.get("function", {}).get(k) or ""
         if finish == "length":
             raise ValueError("Model reached its output limit; raise the output budget or narrow the task")
-        if finish is None:
+        if finish is None or not done:
             raise ValueError("Inference stream ended before a completion marker; task preserved")
         result = {"role": "assistant", "content": content or None}
         if calls:

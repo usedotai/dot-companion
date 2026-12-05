@@ -4,14 +4,23 @@ import json
 import secrets
 import time
 import re
+from contextvars import ContextVar
 from pathlib import Path
 import aiohttp
 from .store import encode
 from .voice import Voice, VoiceError, MAX_AUDIO_BYTES
+from .telegram_replies import TelegramReplies, rich_text
+
+navigation_target = ContextVar('telegram_navigation', default=None)
 
 
 class DeliveryRejected(ValueError):
     pass
+
+class TelegramRateLimited(DeliveryRejected):
+    def __init__(self, retry_after):
+        super().__init__('Telegram is busy. Delivery will retry shortly.')
+        self.retry_after = max(1, min(int(retry_after), 300))
 
 
 def utf16_length(value):
@@ -24,6 +33,13 @@ def telegram_excerpt(value, limit):
     return value.encode('utf-16-le')[:(limit - 1) * 2].decode('utf-16-le', errors='ignore') + '…'
 
 
+def model_label(model):
+    label = model.get('name') or model.get('display_name')
+    if label and label != model['id']: return str(label)
+    label = model['id'].removeprefix('dot-').replace('-', ' ').title()
+    return re.sub(r'\b(K[23]) (\d)\b', r'\1.\2', label)
+
+
 class Telegram:
     def __init__(self, runtime):
         self.runtime, self.store, self.config = runtime, runtime.store, runtime.config
@@ -31,6 +47,7 @@ class Telegram:
         self.last_error = None
         self.outbox_lock = asyncio.Lock()
         self.voice = Voice(self.config)
+        self.replies = TelegramReplies(self)
         self.store.run("UPDATE deliveries SET status='unknown',error='Delivery interrupted; confirm in Telegram before retrying.' WHERE status='sending'")
 
     def kv(self, key, default=None):
@@ -50,18 +67,38 @@ class Telegram:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
             async with session.post('https://api.telegram.org/bot' + token + '/' + method, json=data, allow_redirects=False) as r:
                 result = await r.json()
-                if not result.get('ok'): raise DeliveryRejected('Telegram rejected the request. Check the bot token and chat access.')
+                if not result.get('ok'):
+                    if result.get('error_code') == 429:
+                        raise TelegramRateLimited(result.get('parameters',{}).get('retry_after',5))
+                    if method == 'editMessageText' and 'message is not modified' in result.get('description','').lower():
+                        return {'message_id':data.get('message_id')}
+                    if method == 'deleteMessage' and 'message to delete not found' in result.get('description','').lower():
+                        return True
+                    raise DeliveryRejected('Telegram rejected the request. Check the bot token and chat access.')
                 return result['result']
 
     async def send(self, chat, text, buttons=None):
-        data = {'chat_id': chat, 'text': telegram_excerpt(text, 4000) or 'No text returned.'}
+        data = {'chat_id': chat, 'text': rich_text(telegram_excerpt(text, 4000) or 'No text returned.'), 'parse_mode':'HTML', 'link_preview_options':{'is_disabled':True}}
         if buttons: data['reply_markup'] = {'inline_keyboard': buttons}
+        target = navigation_target.get()
+        if target and target[0] == str(chat):
+            data['message_id'] = target[1]
+            data.setdefault('reply_markup', {'inline_keyboard':self.footer()})
+            return await self.api('editMessageText',data)
         return await self.api('sendMessage', data)
+
+    def footer(self): return [[{'text':'Menu', 'callback_data':'cmd:/menu'}]]
+
+    def nav(self, chat, label, command):
+        ref=secrets.token_hex(8)
+        self.put('nav:'+ref, {'chat':str(chat),'command':command,'expires':time.time()+86400})
+        return {'text':telegram_excerpt(label,55),'callback_data':'nav:'+ref}
 
     def menu(self):
         return [[{'text': 'New chat', 'callback_data': 'cmd:/new'}, {'text': 'Projects', 'callback_data': 'cmd:/projects'}],
                 [{'text': 'Models', 'callback_data': 'cmd:/models'}, {'text': 'Tasks', 'callback_data': 'cmd:/tasks'}],
-                [{'text': 'Computer', 'callback_data': 'cmd:/computer'}, {'text': 'Help', 'callback_data': 'cmd:/help'}]]
+                [{'text': 'Computer', 'callback_data': 'cmd:/computer'}, {'text': 'Memory', 'callback_data': 'cmd:/memory'}],
+                [{'text': 'Voice', 'callback_data':'cmd:/voice'}, {'text':'Shorten context','callback_data':'cmd:/compact'}]]
 
     async def download_voice(self, voice):
         if not isinstance(voice, dict) or not isinstance(voice.get('file_id'), str):
@@ -99,6 +136,14 @@ class Telegram:
         return result['text']
 
     async def handle(self, update):
+        callback=update.get('callback_query') or {}; message=callback.get('message') or {}
+        data=callback.get('data','')
+        target=(str(message.get('chat',{}).get('id')),message.get('message_id')) if data.startswith(('cmd:','nav:','computer:')) and message.get('message_id') else None
+        token=navigation_target.set(target)
+        try: return await self._handle(update)
+        finally: navigation_target.reset(token)
+
+    async def _handle(self, update):
         callback = update.get('callback_query')
         msg = callback.get('message', {}) if callback else update.get('message', {})
         user = callback.get('from', {}) if callback else msg.get('from', {})
@@ -119,6 +164,9 @@ class Telegram:
             await self.send(chat, text, self.menu()); return
         if owner['user_id'] != user_id: return
         room = owner['room']
+        incoming='incoming:telegram:'+str(update.get('update_id'))
+        if not callback and not text.startswith('/') and self.store.one('SELECT key FROM kv WHERE key=?',(incoming,)):
+            return
         if not callback and msg.get('voice'):
             # A replayed update must not trigger another paid transcription.
             if self.store.one('SELECT value FROM kv WHERE key=?', ('incoming:telegram:' + str(update['update_id']),)):
@@ -129,6 +177,11 @@ class Telegram:
             return
         if callback:
             await self.api('answerCallbackQuery', {'callback_query_id': callback['id']})
+            if text.startswith('nav:'):
+                choice=self.kv(text,{})
+                if choice.get('chat') != chat or choice.get('expires',0)<time.time():
+                    return await self.send(chat,'Choose an option.',self.menu())
+                text='cmd:'+choice['command']
             if text.startswith('answer:'):
                 reference = text.split(':', 1)[1]
                 choice = self.kv('choice:' + reference)
@@ -153,21 +206,27 @@ class Telegram:
                 status = await self.runtime.tools.computer_status()
                 if not status.get('ready'): raise ValueError('On your Mac, open Companion > Settings > Advanced > Computer access and finish macOS setup first.')
                 self.config.update({'computer_enabled': True})
-                await self.send(chat, 'Computer connected. Send your task; actions still need approval.', self.menu())
+                await self.send(chat, 'Computer connected.', self.menu())
                 return
             text = text.removeprefix('cmd:')
-        if text in {'/start', '/menu', '/help'}:
+        if text in {'/start', '/menu'}:
+            self.put('input:'+chat,None)
+            await self.send(chat, self.config.data.get('name','Dot'), self.menu())
+        elif text == '/help':
             await self.send(chat, 'Send a task, or choose below.\n/new · /project name · /projects · /use id\n/models · /model id · /tasks · /cancel id\n/steer message · /compact · /memory\n/answer text · /resume id · /voice · /computer', self.menu())
         elif text == '/computer':
             await self.computer_menu(chat)
         elif text == '/voice':
             await self.send(chat, 'Spoken replies are ' + ('on.' if self.kv('spoken:' + chat, False) else 'off.'),
-                            [[{'text': 'Turn on', 'callback_data': 'cmd:/voice on'}, {'text': 'Turn off', 'callback_data': 'cmd:/voice off'}]])
+                            [[{'text': 'Turn on', 'callback_data': 'cmd:/voice on'}, {'text': 'Turn off', 'callback_data': 'cmd:/voice off'}]] + self.footer())
         elif text in {'/voice on', '/voice off'}:
             if text == '/voice on' and not self.voice.status()['speech']:
                 raise ValueError('Enable voice and choose a speech model in Companion first.')
             self.put('spoken:' + chat, text == '/voice on')
             await self.send(chat, 'Spoken replies ' + ('on.' if text == '/voice on' else 'off.'), self.menu())
+        elif text == '/project':
+            self.put('input:'+chat, {'kind':'project','expires':time.time()+300})
+            await self.send(chat,'What should the project be called?',self.footer())
         elif text == '/new' or text.startswith('/project '):
             name = text[9:].strip() if text.startswith('/project ') else 'New chat'
             if not name or len(name) > 80 or any(c in name for c in '/\\\x00') or name in {'.', '..'}: raise ValueError('Use a short project name')
@@ -178,28 +237,46 @@ class Telegram:
             await self.send(chat, name, self.menu())
         elif text == '/projects':
             rooms = [r for r in self.store.rows('SELECT id,title FROM rooms ORDER BY created DESC') if self.owns_room(chat, r['id'])]
-            await self.send(chat, '\n'.join(r['title'] + '\n/use ' + r['id'] for r in rooms) or 'No projects.', self.menu())
+            buttons=[[self.nav(chat,r['title'],'/use '+r['id'])] for r in rooms[:20]]
+            buttons += [[{'text':'Create project','callback_data':'cmd:/project'}]]+self.footer()
+            await self.send(chat,'Projects',buttons)
         elif text.startswith('/use '):
             target = text[5:].strip()
             if not self.owns_room(chat, target): raise ValueError('Project not found')
             self.store.run('UPDATE channels SET room=? WHERE id=?', (target, owner['id'])); await self.send(chat, 'Conversation selected.', self.menu())
-        elif text == '/models':
+        elif text == '/models' or text.startswith('/models '):
             models = await self.runtime.model.models()
-            ids = [m['id'] for m in models.get('data', models.get('models', []))]
-            await self.send(chat, '\n'.join(ids)[:3800] + '\n\n/model model-id', self.menu())
+            entries=models.get('data',models.get('models',[]));page=int(text.split(' ',1)[1]) if ' ' in text else 0
+            page=max(0,min(page,max(0,(len(entries)-1)//8)));current=self.kv('model:'+chat,self.config.data['model'])
+            buttons=[[self.nav(chat,('✓ ' if m['id']==current else '')+model_label(m),'/model '+m['id'])] for m in entries[page*8:page*8+8]]
+            pages=[]
+            if page:pages.append(self.nav(chat,'Previous','/models '+str(page-1)))
+            if (page+1)*8<len(entries):pages.append(self.nav(chat,'Next','/models '+str(page+1)))
+            if pages:buttons.append(pages)
+            await self.send(chat,'Choose a model',buttons+self.footer())
         elif text.startswith('/model '):
             model = text[7:].strip()
             models = await self.runtime.model.models()
-            if model not in {m['id'] for m in models.get('data', models.get('models', []))}: raise ValueError('Model not available')
-            self.put('model:' + chat, model); await self.send(chat, model, self.menu())
+            selected = next((m for m in models.get('data', models.get('models', [])) if m['id']==model),None)
+            if not selected: raise ValueError('Model not available')
+            self.put('model:' + chat, model); await self.send(chat, model_label(selected), self.menu())
         elif text == '/tasks':
             tasks = self.store.rows('SELECT id,prompt,status FROM tasks WHERE room=? ORDER BY created DESC LIMIT 8', (room,))
-            await self.send(chat, '\n\n'.join(f"{t['status']} · {t['prompt'][:80]}\n{t['id']}" for t in tasks) or 'No tasks.', self.menu())
+            buttons=[[self.nav(chat,t['prompt'][:45]+' · '+t['status'],'/task '+t['id'])] for t in tasks]
+            await self.send(chat,'Recent tasks' if tasks else 'No tasks yet.',buttons+self.footer())
+        elif text.startswith('/task '):
+            ident=text[6:].strip();task=self.store.one('SELECT * FROM tasks WHERE id=?',(ident,))
+            if not task or not self.owns_room(chat,task['room']):raise ValueError('Task not found')
+            buttons=[]
+            if task['status'] in {'running','waiting','queued'}:buttons.append([self.nav(chat,'Stop','/cancel '+ident)])
+            if task['status'] in {'failed','paused'}:buttons.append([self.nav(chat,'Resume','/resume '+ident)])
+            await self.send(chat,task['prompt']+'\n\n'+task['status'].capitalize(),buttons+[[{'text':'Back','callback_data':'cmd:/tasks'}]])
         elif text.startswith(('/cancel ', '/resume ')):
             ident = text.split(' ', 1)[1].strip()
             task = self.store.one('SELECT * FROM tasks WHERE id=?', (ident,))
             if not task or not self.owns_room(chat, task['room']): raise ValueError('Task not found')
             (self.runtime.cancel if text.startswith('/cancel') else self.runtime.resume)(ident)
+            if callback: await self.send(chat,'Stopped.' if text.startswith('/cancel') else 'Resumed.',self.footer())
         elif text.startswith('/steer '):
             task = self.store.one("SELECT id FROM tasks WHERE room=? AND status IN ('running','waiting') ORDER BY created DESC LIMIT 1", (room,))
             if not task: raise ValueError('No active task')
@@ -218,6 +295,20 @@ class Telegram:
         elif text.startswith('/'):
             await self.send(chat, 'Unknown command. Use /help.', self.menu())
         elif text:
+            pending=self.kv('input:'+chat)
+            if pending and pending.get('expires',0)>time.time() and pending['kind']=='project':
+                self.put('input:'+chat,None)
+                return await self._handle({**update,'message':{**msg,'text':'/project '+text}})
+            question=self.store.one("SELECT a.* FROM actions a JOIN tasks t ON t.id=a.task WHERE t.room=? AND a.name='ask_user' AND a.status='pending' ORDER BY a.expires DESC LIMIT 1",(room,))
+            if question:
+                self.runtime.answer(question['id'],text,question['fingerprint'])
+                self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)',(incoming,question['task']))
+                return
+            active=self.store.one("SELECT id FROM tasks WHERE room=? AND status IN ('running','waiting') ORDER BY created DESC LIMIT 1",(room,))
+            if active:
+                self.runtime.steer(active['id'],text)
+                self.store.run('INSERT OR REPLACE INTO kv VALUES(?,?)',(incoming,active['id']))
+                return
             self.runtime.submit(room, text, source='telegram:' + str(update['update_id']), model=self.kv('model:' + chat))
 
     async def computer_menu(self, chat):
@@ -291,17 +382,22 @@ class Telegram:
         kind = event['kind']
         if kind == 'assistant.final':
             text = data['text']
-            if not text.strip(): return {}
-            if utf16_length(text) > 3500 or '```' in text:
+            if not text.strip():
+                await self.replies.finish(chat,event.get('task'),'',self.footer())
+                return {}
+            if utf16_length(text) > 3500 or ('```' in text and utf16_length(text)>1200):
+                await self.replies.finish(chat,event.get('task'),'Full response attached.',self.footer())
                 return await self.document(chat, text)
             if self.kv('spoken:' + chat, False):
                 try:
                     speech = await self.voice.speak(text)
                 except VoiceError as error:
                     # Speech generation has not sent a Telegram message. Text is safe here.
-                    return await self.send(chat, text + '\n\n' + str(error), self.menu())
+                    return await self.send(chat, text + '\n\n' + str(error), self.footer())
                 return await self.audio(chat, speech)
-            return await self.send(chat, text, self.menu())
+            finalized=await self.replies.finish(chat,event.get('task'),text,self.footer())
+            if finalized is not None:return finalized
+            return await self.send(chat, text, self.footer())
         if kind in {'approval', 'question'}:
             action = self.store.one('SELECT status FROM actions WHERE id=?', (data['id'],))
             if not action or action['status'] != 'pending': return {}
@@ -311,7 +407,7 @@ class Telegram:
                     ref = secrets.token_hex(8)
                     self.put('choice:'+ref, {'id':data['id'], 'fingerprint':data['fingerprint'], 'answer':option})
                     buttons.append([{'text':option[:60], 'callback_data':'answer:'+ref}])
-                return await self.send(chat, data['args']['question']+'\n\nOr use /answer with your own reply.', buttons)
+                return await self.send(chat, data['args']['question'], buttons)
             ref = secrets.token_hex(8)
             scoped = bool(data.get('computer_scope')) and data['name'] == 'computer' and data['args'].get('share') is not True
             self.put('approval:'+ref, {'id':data['id'], 'fingerprint':data['fingerprint'], 'task_scope':scoped})
@@ -377,6 +473,7 @@ class Telegram:
 
     async def outbox(self):
         async with self.outbox_lock:
+            await self.replies.tick()
             await self.retire_controls()
             cursor = self.kv('event_cursor', 0)
             events = self.store.rows("SELECT * FROM events WHERE seq>? OR seq IN (SELECT event FROM deliveries WHERE status='pending') ORDER BY seq LIMIT 100", (cursor,))
@@ -397,11 +494,14 @@ class Telegram:
                 for channel in self.store.rows("SELECT * FROM channels WHERE id LIKE 'telegram:%'"):
                     chat = channel['id'][9:]
                     if not self.owns_room(chat, event['room']): continue
-                    previous = self.store.one('SELECT status FROM deliveries WHERE destination=? AND event=?', (chat,event['seq']))
+                    previous = self.store.one('SELECT status,updated FROM deliveries WHERE destination=? AND event=?', (chat,event['seq']))
                     if previous and previous['status'] != 'pending': continue
+                    if previous and previous['updated']>time.time(): continue
                     self.store.run("INSERT OR REPLACE INTO deliveries VALUES(?,?,'sending',NULL,NULL,?)", (chat,event['seq'],time.time()))
                     try:
                         result = await self.deliver(chat,event,data)
+                    except TelegramRateLimited as error:
+                        self.store.run("UPDATE deliveries SET status='pending',error=?,updated=? WHERE destination=? AND event=?",(str(error),time.time()+error.retry_after,chat,event['seq']))
                     except DeliveryRejected as error:
                         self.store.run("UPDATE deliveries SET status='failed',error=?,updated=? WHERE destination=? AND event=?", (str(error),time.time(),chat,event['seq']))
                     except asyncio.CancelledError:
@@ -415,7 +515,22 @@ class Telegram:
                         self.store.run("UPDATE deliveries SET status='sent',message_id=?,updated=? WHERE destination=? AND event=?", (message_id,time.time(),chat,event['seq']))
                 self.put('event_cursor', max(cursor,event['seq']))
 
+    async def delivery_loop(self):
+        while True:
+            if self.config.data['telegram_token']:
+                try: await self.outbox()
+                except asyncio.CancelledError: raise
+                except Exception: self.last_error='Telegram delivery needs attention.'
+            await asyncio.sleep(.35)
+
     async def loop(self):
+        delivery=asyncio.create_task(self.delivery_loop())
+        try: await self.poll_loop()
+        finally:
+            delivery.cancel()
+            await asyncio.gather(delivery,return_exceptions=True)
+
+    async def poll_loop(self):
         while True:
             if self.config.data['telegram_token']:
                 try:
@@ -427,7 +542,7 @@ class Telegram:
                             chat = str(msg.get('chat', {}).get('id', ''))
                             if self.store.one('SELECT id FROM channels WHERE id=?', ('telegram:' + chat,)): await self.send(chat, str(e))
                         self.put('offset', update['update_id'] + 1)
-                    await self.outbox(); self.last_error = None
+                    self.last_error = None
                 except asyncio.CancelledError: raise
                 except Exception: self.last_error = 'Telegram is disconnected. Check the token and connection.'
             await asyncio.sleep(1)

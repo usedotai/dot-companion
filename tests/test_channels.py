@@ -30,7 +30,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
   await self.tg.outbox();self.assertTrue(any(x.args[1].get('text')=='Response from the agent.' for x in self.tg.api.call_args_list))
   before=self.tg.api.call_count;await self.tg.outbox();self.assertEqual(before,self.tg.api.call_count)
  async def test_code_delivered_as_document(self):
-  self.store.event(self.roomid(),None,'assistant.final',{'text':'```python\nprint(42)\n```'})
+  self.store.event(self.roomid(),None,'assistant.final',{'text':'```python\n'+'print(42)\n'*200+'```'})
   await self.tg.outbox();self.tg.document.assert_awaited_once()
  async def test_question_and_approval_remove_message(self):
   self.model.replies=[call('ask_user',{'question':'Format?','options':['Checklist','Timeline']}),{'role':'assistant','content':'Checklist'}]

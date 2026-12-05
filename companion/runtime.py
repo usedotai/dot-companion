@@ -38,6 +38,7 @@ Configured local skills can be discovered with skill_list and read with skill_re
 Use harness for an explicitly requested external coding agent, not as a way to bypass missing tool access. It uses that agent's configured account and may have separate charges. Keep returned session IDs for follow-ups in this conversation. A coding agent's report is not proof of correct output; inspect results when possible. Never retry interrupted external work automatically.
 Choose the shortest reliable app workflow. Use app-local keyboard input when appropriate rather than entering every character with separate clicks. If an action makes no progress, inspect the new observation and change approach; do not loop on the same control. Once the requested result is visibly present, deliver it and stop.
 Preserve unrelated work. If a capability is unavailable, state that precisely.
+Derive your capabilities from the tools and connection state supplied for this turn, not from assumptions about a text-only chatbot. A connected computer tool can operate installed messaging apps as well as other apps. If a user asks to message someone but the recipient, app or message is unclear, ask one concise clarification through ask_user. Do not claim you can only interact with this chat. Do not send anything until the intended recipient and content are clear and the applicable action is approved. A missing dedicated messaging API is not proof that the computer route is unavailable.
 """
 
 
@@ -112,12 +113,18 @@ class Runtime:
             'browser': 'available with user approval' if 'browser' in names else 'unavailable',
         }) + '. Tool availability is not evidence that a search or verification has occurred.'
         prompt += '\nComputer connection: ' + ('connected; actions require approval' if self.config.data['computer_enabled'] else 'not connected. Computer capture/control is supported after setup. Explain Settings > Advanced > Computer access > Connect; Telegram users can use /computer. Never claim the product cannot view screens.')
-        if self.store.one('SELECT id FROM channels WHERE room=?', (task['room'],)):
+        telegram = bool(self.store.one('SELECT id FROM channels WHERE room=?', (task['room'],)))
+        round_id = uid()
+        if telegram:
             prompt += '\nThis conversation is delivered through Telegram. The same enabled tools and approvals apply. When explicitly asked to send a screenshot, call computer with action=screenshot and share=true. Capture approval also authorizes delivering that image to this paired chat. Do not send routine observation screenshots. A capture attachment is queued separately from your text; do not claim delivery is confirmed. Do not suggest uploading an image instead of using a connected computer tool.'
+            prompt += '\nWrite like a personal conversation. Execute tools quietly; do not announce individual clicks, shell commands, retries or coordinate reasoning. Send the useful answer or result. Ask only necessary questions using ask_user. Navigation and approvals already have buttons; do not append command menus or setup instructions unless something is actually disconnected.'
+            self.emit(task, 'telegram.stream.start', {'round': round_id})
         computer_active = bool(self.store.one(
             "SELECT id FROM actions WHERE task=? AND name='computer' LIMIT 1", (task['id'],)))
         # The provider transcript stays unchanged; only the presentation channel differs.
         def forward(kind, value):
+            if telegram and kind == 'assistant.delta':
+                self.emit(task, 'telegram.stream.delta', {**value, 'round': round_id})
             if computer_active and kind == 'assistant.delta':
                 return
             self.emit(task, kind, value)
@@ -125,6 +132,7 @@ class Runtime:
             [{'role': 'system', 'content': prompt}] + self.vision_context(messages, task['id'], observation_epoch),
             task['model'], tools, forward)
         calls = answer.get('tool_calls') or []
+        if telegram: self.emit(task, 'telegram.stream.end', {'round': round_id, 'tools': bool(calls)})
         activity_only = bool(calls) and (computer_active or any(
             call.get('function', {}).get('name') == 'computer' for call in calls))
         self.append(task, messages, answer, activity_only=activity_only)

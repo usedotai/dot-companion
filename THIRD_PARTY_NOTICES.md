@@ -16,6 +16,7 @@ These are Python implementations adapted to Companion's existing runtime, not a 
 | `docs/concepts/agent-runtimes.md`, `docs/tools/subagents/nesting.md`, `docs/tools/subagents/tool-policy.md` | `companion/runtime.py`, `bridge.py` | Parent restrictions, cancellation and explicit protocol boundaries. |
 | `ui/docs/design-system/settings-design.md`, `README.md`, `docs/start/getting-started.md` | Settings and documentation | Task-oriented rows, first-success documentation and explicit limitations. No upstream visual assets copied. |
 | `extensions/telegram/src/outbound-media.ts`, `extensions/telegram/src/bot/delivery.resolve-media.ts`, `extensions/telegram/src/approval-callback-data.ts`, `docs/channels/telegram/media.md`, `docs/nodes/computer-use.md` | `companion/telegram.py`, `tools.py`, `runtime.py` | Reviewed typed native media delivery, scoped callbacks and capability availability. Independent Python implementation; no upstream code copied for this change. |
+| `extensions/telegram/src/draft-stream.ts`, `extensions/telegram/src/draft-stream-message.ts`, `extensions/telegram/src/preview-streaming.ts`, `docs/channels/telegram/messaging.md` | `companion/telegram_replies.py`, `telegram.py`, `runtime.py` | Same-message reply previews, paced edits, quiet tool rounds and uncertain initial-send handling. Independent Python implementation using Companion's event store; no upstream code copied. |
 
 ## Dependencies
 

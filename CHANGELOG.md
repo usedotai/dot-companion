@@ -8,6 +8,9 @@
 - Versioned source installation, rollback and user login service definitions.
 - Optional OS credential storage and Docker command isolation.
 - Expanded diagnostics, setup controls and product documentation.
+- Progressive Telegram replies in one message, quieter tool turns and menus that update in place.
+- Button-based model/project/task navigation and ordinary-message answers and steering.
+- Dot agent streaming with tools enabled, without changing models or providers.
 
 This candidate is not a public release. See the verification matrix for live versus fixture coverage.
 
