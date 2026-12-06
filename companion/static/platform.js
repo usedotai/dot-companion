@@ -52,7 +52,7 @@ async function toggleDictation(){
     const form=new FormData();form.append('file',blob,mime.includes('mp4')?'recording.m4a':'recording.webm');
     const response=await fetch('/api/voice/transcribe',{method:'POST',body:form});const value=await response.json().catch(()=>({error:'Transcription connection interrupted. Try again.'}));if(!response.ok)throw Error(value.error||'Transcription failed');
     const input=$('#input');input.value=input.value+(input.value?' ':'')+(value.text||'');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
-   }catch(e){toast(e.message)}finally{button.disabled=false;button.textContent='◉';button.setAttribute('aria-label','Dictate a message');button.classList.remove('recording');voiceChunks=[];voiceRecorder=null;}
+   }catch(e){toast(e.message)}finally{button.disabled=false;button.replaceChildren(uiIcon('mic'));button.setAttribute('aria-label','Dictate a message');button.classList.remove('recording');voiceChunks=[];voiceRecorder=null;}
   };
   voiceRecorder.start(1000);voiceTimer=setTimeout(()=>voiceRecorder?.state==='recording'&&voiceRecorder.stop(),120000);
  }catch(e){voiceStream?.getTracks().forEach(t=>t.stop());toast(e.message);}

@@ -391,33 +391,59 @@ $('#composer-more').onclick=()=>toggleMenu('composer-menu','composer-more');
 $('#account-settings').onclick=()=>openPage('settings');$('#account-memory').onclick=()=>openPage('memory');$('#account-activity').onclick=()=>openPage('activity');
 $('#home').onclick=()=>openCompanion().catch(e=>toast(e.message));
 $('#profile-toggle').onclick=()=>toggleProfile(!profileOpen);$('#profile-options').onclick=()=>toggleProfile(!profileOpen);
-function toggleProfile(open){if(open)$('#output-panel').hidden=true;profileOpen=open;$('#profile-panel').hidden=!open;document.body.classList.toggle('profile-open',open);for(const id of ['profile-toggle','profile-options'])$('#'+id).setAttribute('aria-expanded',String(open));if(open)renderProfile()}
+let profileReturnFocus=null;
+const profileNarrow=matchMedia('(max-width:800px)');
+function syncProfileLayout(){
+ const panel=$('#profile-panel'),modal=profileOpen&&profileNarrow.matches;
+ $('#profile-scrim').hidden=!modal;
+ $('#conversation').inert=modal;$('#sidebar').inert=modal;
+ panel.setAttribute('role',modal?'dialog':'region');
+ if(modal)panel.setAttribute('aria-modal','true');else panel.removeAttribute('aria-modal');
+ if(modal&&!panel.contains(document.activeElement)&&!document.querySelector('dialog[open]'))panel.querySelector('.profile-close')?.focus({preventScroll:true});
+}
+profileNarrow.addEventListener('change',syncProfileLayout);
+$('#profile-scrim').onclick=()=>toggleProfile(false);
+$('#profile-panel').addEventListener('keydown',e=>{
+ if(e.key!=='Tab'||!profileNarrow.matches||document.querySelector('dialog[open]'))return;
+ const items=[...$('#profile-panel').querySelectorAll('button:not(:disabled),a[href],input,select,textarea,[tabindex="0"]')].filter(n=>n.getClientRects().length);
+ const first=items[0],last=items.at(-1);
+ if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+ else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+});
+function toggleProfile(open){
+ const panel=$('#profile-panel'),wasInside=panel.contains(document.activeElement);
+ if(open){$('#output-panel').hidden=true;closeMenus();if(!profileOpen)profileReturnFocus=document.activeElement;}
+ profileOpen=open;panel.hidden=!open;document.body.classList.toggle('profile-open',open);
+ for(const id of ['profile-toggle','profile-options'])$('#'+id).setAttribute('aria-expanded',String(open));
+ if(open)renderProfile();syncProfileLayout();
+ if(!open&&wasInside&&profileReturnFocus?.isConnected)profileReturnFocus.focus({preventScroll:true});
+}
 function renderProfile(){
- const root=$('#profile-panel');root.replaceChildren();const card=el('div',undefined,'profile-card'),head=el('div',undefined,'profile-heading'),avatar=button('',showAppearance,'dot-ring profile-avatar'),identity=el('div');
+ const root=$('#profile-panel'),focusIndex=[...root.querySelectorAll('button,a')].indexOf(document.activeElement);root.replaceChildren();const card=el('div',undefined,'profile-card'),head=el('div',undefined,'profile-heading'),avatar=button('',showAppearance,'dot-ring profile-avatar'),identity=el('div');
  restoreAvatar(avatar);avatar.setAttribute('aria-label','Change companion picture');identity.append(el('h2',state.config.name||'Dot'),el('span',activeTask()?activeTask().status==='waiting'?'Waiting for you':'Working':'Ready','muted'));head.append(avatar,identity);card.append(head);
  const close=button('×',()=>toggleProfile(false),'profile-close');close.setAttribute('aria-label','Close profile');card.append(close);
  const actions=el('div',undefined,'profile-actions');actions.append(button('Customize',showAppearance),button('Connections',()=>{openPage('settings');[...document.querySelectorAll('.settings-tabs button')].find(x=>x.textContent==='Connections')?.click()}));card.append(actions);
  const section=(title)=>{const s=el('section');s.append(el('h3',title));card.append(s);return s};
- const computers=section('Computers');const device=button('',showComputer,'profile-device');const info=el('div');info.append(el('span','This computer'),el('span',state.config.computer_enabled?'On':'Connect','muted'));device.append(el('span','▱','device-icon'),info);computers.append(device);
- const browser=el('div',undefined,'profile-device');const bi=el('div');bi.append(el('span','Isolated browser'),el('span',state.config.browser_enabled?'On':'Off','muted'));browser.append(el('span','◎','device-icon'),bi);computers.append(browser);
+ const computers=section('Computers');const device=button('',showComputer,'profile-device');const info=el('div');info.append(el('span','This computer'),el('span',state.config.computer_enabled?'On':'Connect','muted'));device.append(settingIcon('computer'),info);computers.append(device);
+ const browser=button('',()=>{openPage('settings');document.querySelector('#settings-tab-3')?.click()},'profile-device');const bi=el('div');bi.append(el('span','Isolated browser'),el('span',state.config.browser_enabled?'On':'Off','muted'));browser.append(uiIcon('browser'),bi);computers.append(browser);
  const activity=section('Recent activity');activity.querySelector('h3').replaceChildren(button('Recent activity ›',()=>openPage('activity'),'section-link'));const tasks=(state.tasks||[]).filter(t=>t.room===room).slice(0,3);if(!tasks.length)activity.append(el('p','No activity yet','muted'));for(const task of tasks){const item=button('',()=>showTask(task),'profile-task');item.append(el('span',taskLabel(task)),el('small',task.status==='done'?'Completed':task.status));activity.append(item)}
  const reminders=section('Scheduled');reminders.querySelector('h3').replaceChildren(button('Scheduled ›',showSchedules,'section-link'));const jobs=roomSchedules();if(!jobs.length)reminders.append(el('p','Nothing scheduled','muted'));for(const job of jobs.slice(0,3)){const item=button('',()=>showSchedule(job),'profile-task');item.append(el('span',job.prompt),el('small',scheduleLabel(job)));reminders.append(item)}
  const outputs=section('Outputs');outputs.querySelector('h3').replaceChildren(button('Outputs ›',showOutputs,'section-link'));let count=0;const photos=(state.images||[]).filter(i=>i.room===room).slice(0,4).map(i=>({...i,url:'/api/images/'+i.id}));if(photos.length){outputs.append(imageGallery(photos));count+=photos.length;}for(const output of (state.outputs||[]).filter(o=>o.room===room).slice(0,3)){outputs.append(outputLink(output));count++}if(!count)outputs.append(el('p','No outputs yet','muted'));
- root.append(card);const picture=avatar.querySelector('img');if(picture)CompanionGaze.attach(picture);
+ root.append(card);const picture=avatar.querySelector('img');if(picture)CompanionGaze.attach(picture);if(focusIndex>=0)root.querySelectorAll('button,a')[focusIndex]?.focus({preventScroll:true});
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.body.classList.remove('sidebar-open');const trigger=!$('#dot-menu').hidden?$('#dot-actions'):!$('#composer-menu').hidden?$('#composer-more'):!$('#account-menu').hidden?$('#settings-nav'):null;closeMenus();if(trigger){trigger.focus();return}if(document.querySelector('dialog[open]'))return;if(replyTo)clearReply();else if(profileOpen)toggleProfile(false)}});
-document.addEventListener('pointerdown',e=>{if(replyTo&&$('#reply-thread')&&!e.target.closest('#reply-thread,dialog,#account-menu,#settings-nav,#dot-menu,#dot-actions,#profile-panel,#profile-toggle,#profile-options,.message-action,.view-replies'))clearReply(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.body.classList.remove('sidebar-open');const trigger=!$('#dot-menu').hidden?$('#dot-actions'):!$('#composer-menu').hidden?$('#composer-more'):!$('#account-menu').hidden?$('#settings-nav'):null;closeMenus();if(trigger){trigger.focus();return}if(document.querySelector('dialog[open]'))return;if(profileOpen&&profileNarrow.matches)toggleProfile(false);else if(replyTo)clearReply();else if(profileOpen)toggleProfile(false)}});
+document.addEventListener('pointerdown',e=>{if(replyTo&&$('#reply-thread')&&!e.target.closest('#reply-thread,dialog,#account-menu,#settings-nav,#dot-menu,#dot-actions,#profile-panel,#profile-scrim,#profile-toggle,#profile-options,.message-action,.view-replies'))clearReply(false)});
 document.addEventListener('click',e=>{if(!e.target.closest('#composer-menu,#composer-more,#account-menu,#settings-nav,#dot-menu,#dot-actions,.reaction-picker,.message-action'))closeMenus()});
 
 function uiIcon(name){
- const paths={computer:'M3 4h18v13H3zM8 21h8M12 17v4',reply:'M9 10 4 14l5 4M4 14h10a6 6 0 0 0 6-6V5',react:'M8 14a5 5 0 0 0 8 0M8 9h.01M16 9h.01',profile:'M10 5h10M10 12h10M10 19h10',send:'M12 19V5m-6 6 6-6 6 6',memory:'m12 3 9 9-9 9-9-9Z',activity:'M12 7v5l3 2'};
+ const paths={mic:'M9 10V5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM6 10v1a6 6 0 0 0 12 0v-1M12 17v4M9 21h6',browser:'M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01',computer:'M3 4h18v13H3zM8 21h8M12 17v4',reply:'M9 10 4 14l5 4M4 14h10a6 6 0 0 0 6-6V5',react:'M8 14a5 5 0 0 0 8 0M8 9h.01M16 9h.01',profile:'M10 5h10M10 12h10M10 19h10',send:'M12 19V5m-6 6 6-6 6 6',memory:'m12 3 9 9-9 9-9-9Z',activity:'M12 7v5l3 2'};
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');
  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[name]||'');svg.append(path);
  const circle=(cx,cy,r)=>{const c=document.createElementNS(svg.namespaceURI,'circle');c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',r);svg.append(c)};
  if(name==='react'||name==='activity')circle(12,12,9);if(name==='profile')for(const y of [5,12,19])circle(4,y,1.5);return svg;
 }
 function typingIndicator(){const root=el('div',undefined,'working typing-bubble');root.setAttribute('role','status');root.setAttribute('aria-label','Thinking');const dots=el('div',undefined,'typing-dots');dots.setAttribute('aria-hidden','true');for(let i=0;i<3;i++)dots.append(el('span'));root.append(dots);return root}
-$('#profile-options').replaceChildren(uiIcon('profile'));$('#send').replaceChildren(uiIcon('send'));
+$('#dictate').replaceChildren(uiIcon('mic'));$('#profile-options').replaceChildren(uiIcon('profile'));$('#send').replaceChildren(uiIcon('send'));
 $('#memory-nav').replaceChildren(uiIcon('memory'),el('span','Memory'));$('#activity-nav').replaceChildren(uiIcon('activity'),el('span','Activity'));
 
 $('#sidebar-scrim').onclick=()=>document.body.classList.remove('sidebar-open');

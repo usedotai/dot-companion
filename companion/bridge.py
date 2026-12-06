@@ -48,7 +48,7 @@ class Bridge:
   if not isinstance(params,dict):return {'jsonrpc':'2.0','id':ident,'error':{'code':-32602,'message':'Invalid parameters'}}
   if ident is None:return None
   try:
-   if method=='initialize':result={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'dot-companion','version':'0.1.0a6'}}
+   if method=='initialize':result={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'dot-companion','version':'0.1.0a7'}}
    elif method=='ping':result={}
    elif method=='tools/list':result={'tools':TOOL_LIST}
    elif method=='tools/call':

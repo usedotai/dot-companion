@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a7 · Interface polish
+
+- Show the profile as a focused sheet in narrow windows, with a dimmed backdrop and keyboard navigation.
+- Keep an open reply intact when dismissing the profile.
+- Use consistent microphone, computer and browser icons.
+- Show more of activity titles and open browser settings directly from the profile.
+
 ## 0.1.0a6 · First public alpha
 
 - Added incoming Telegram photos, text documents, albums, message edits and paged long replies.

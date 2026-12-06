@@ -2,6 +2,10 @@
 
 The first public source alpha targets macOS. Automated checks and live acceptance are separate: a passing protocol fixture does not establish provider quality or production reliability.
 
+## Interface polish, 6 December 2026
+
+Compared the local reference profile, customization, menus and replies with Companion. Checked the updated profile at 1200 × 850 and 390 × 844, nested customization cancel, browser settings navigation, keyboard focus, Escape and backdrop dismissal. Closing the narrow profile preserves an open reply. The eleven frontend fixture files and JavaScript syntax checks passed. This UI update does not claim new live model, voice, Telegram or computer-control acceptance.
+
 ## Release candidate, 5 December 2026
 
 | Check | Result |
