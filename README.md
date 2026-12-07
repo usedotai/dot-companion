@@ -32,14 +32,19 @@ Use a **Dot API key**, connect another provider, or run models locally with **Ol
 
 This is a **source alpha**, with macOS as the primary tested platform. There is no signed consumer installer or public automatic-update feed yet.
 
-You need Python 3.13 for the tested dependency lock and Git to clone the source:
+On a **Mac**, paste this into Terminal. The installer prepares a private Python runtime, verifies the release and opens onboarding. No Git, Homebrew or npm setup is needed:
 
 ```sh
-git clone https://github.com/usedotai/dot-companion.git
-cd dot-companion
-python3 scripts/install.py
-~/.local/share/dot-companion/dot-companion --open
+curl -fsSL https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.sh | bash
 ```
+
+On **Windows x64**, paste this into PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.ps1 | iex
+```
+
+Keep the terminal window open while Companion runs. Both installers open the same character and model setup. Windows native computer control is not included. The Mac supports Apple Silicon and Intel; Windows ARM64 is not yet validated. Linux and manual Python instructions are in the [installation guide](docs/install.md).
 
 Choose a name, character, provider and model. Hosted inference can incur provider charges, including the first introduction. With Ollama, select the local server and an installed tool-capable model. No Dot account is required.
 

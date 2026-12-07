@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a8 · One-command setup
+
+- One-command Mac and Windows x64 setup with managed Python, verified release downloads and four clear progress steps.
+- Private installation logs, repeat-install reuse, concurrent installer protection and rollback release tracking.
+- Onboarding opens after the local listener is reserved; opening an already running instance reuses it without starting a second runtime.
+- Existing conversations, provider settings and computer permissions remain separate from installation.
+
 ## 0.1.0a7 · Interface polish
 
 - Show the profile as a focused sheet in narrow windows, with a dimmed backdrop and keyboard navigation.
