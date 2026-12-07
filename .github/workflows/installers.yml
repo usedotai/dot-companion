@@ -20,6 +20,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./install.ps1 -Source $env:GITHUB_WORKSPACE -Root "$env:RUNNER_TEMP\Companion Install" -NoOpen
+      - name: Mac published release download
+        if: runner.os == 'macOS'
+        shell: bash
+        run: curl -fsSL https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.sh | bash -s -- --root "$RUNNER_TEMP/Companion Install" --no-open
+      - name: Windows published release download
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $setup = Invoke-RestMethod https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.ps1
+          & ([scriptblock]::Create($setup)) -Root "$env:RUNNER_TEMP\Companion Install" -NoOpen
       - name: Mac installed-app checks
         if: runner.os == 'macOS'
         shell: bash
