@@ -1,0 +1,54 @@
+name: Fresh installers
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mac bootstrap with a fresh managed Python
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash install.sh --source "$GITHUB_WORKSPACE" --root "$RUNNER_TEMP/Companion Install" --no-open
+      - name: Windows bootstrap with a fresh managed Python
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./install.ps1 -Source $env:GITHUB_WORKSPACE -Root "$env:RUNNER_TEMP\Companion Install" -NoOpen
+      - name: Mac published release download
+        if: runner.os == 'macOS'
+        shell: bash
+        run: curl -fsSL https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.sh | bash -s -- --root "$RUNNER_TEMP/Companion Install" --no-open
+      - name: Windows published release download
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $setup = Invoke-RestMethod https://raw.githubusercontent.com/usedotai/dot-companion/v0.1.0-alpha.8/install.ps1
+          & ([scriptblock]::Create($setup)) -Root "$env:RUNNER_TEMP\Companion Install" -NoOpen
+      - name: Mac installed-app checks
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          root="$RUNNER_TEMP/Companion Install"
+          "$root/dot-companion" doctor --home "$RUNNER_TEMP/unused-companion-state" --json
+          python3 scripts/smoke_install.py "$root"
+          python3 -m unittest discover -s tests -p test_install.py -v
+          python3 -m unittest discover -s tests -p test_launch.py -v
+      - name: Windows installed-app checks
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $root = "$env:RUNNER_TEMP\Companion Install"
+          & "$root\dot-companion.cmd" doctor --home "$env:RUNNER_TEMP\unused-companion-state" --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke_install.py $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_install.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_launch.py -v
+          exit $LASTEXITCODE

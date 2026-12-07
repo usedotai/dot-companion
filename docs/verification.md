@@ -2,6 +2,12 @@
 
 The first public source alpha targets macOS. Automated checks and live acceptance are separate: a passing protocol fixture does not establish provider quality or production reliability.
 
+## One-command setup, 7 December 2026
+
+An isolated Apple Silicon Mac install downloaded and verified uv, provisioned its own Python 3.13 and installed the locked Companion runtime. The installed server returned fresh onboarding with no credentials or model calls. Chrome checks exercised the welcome, all twenty characters, naming, provider form and narrow layout. The automated Windows x64 runner installed through Windows PowerShell, started the installed app and verified fresh onboarding. This is native Windows installation/runtime coverage, not Windows desktop-control acceptance or a physical Windows UI test.
+
+The Python suite ran 460 tests successfully with 10 native-helper skips. All eleven frontend fixtures and JavaScript syntax checks passed. Focused checks cover corrupt bootstrap downloads, failed upgrades preserving the previous launcher, repeated release installation, rollback identity, concurrent installer rejection and same-instance proof before reopening. The owner's new Mac remains the next real-user acceptance step.
+
 ## Interface polish, 6 December 2026
 
 Compared the local reference profile, customization, menus and replies with Companion. Checked the updated profile at 1200 × 850 and 390 × 844, nested customization cancel, browser settings navigation, keyboard focus, Escape and backdrop dismissal. Closing the narrow profile preserves an open reply. The eleven frontend fixture files and JavaScript syntax checks passed. This UI update does not claim new live model, voice, Telegram or computer-control acceptance.

@@ -59,6 +59,13 @@ def create_app(config, store=None, model=None):
     app['runtime'], app['config'], app['store'], app['telegram'] = runtime, config, store, telegram
 
     async def index(request): return web.FileResponse(STATIC / 'index.html')
+    async def instance(request):
+        # Prove this is the same local home before a launcher opens its token URL.
+        # Never send the control token to an unknown process occupying the port.
+        import hmac
+        nonce = request.query.get('nonce', '')
+        if not re.fullmatch('[a-f0-9]{64}', nonce): raise web.HTTPBadRequest()
+        return web.json_response({'proof': hmac.new(config.data['local_token'].encode(), nonce.encode(), hashlib.sha256).hexdigest()})
     async def static(request):
         name = request.match_info['name']
         path = (STATIC / name).resolve()
@@ -354,6 +361,7 @@ def create_app(config, store=None, model=None):
         return response
 
     app.router.add_get('/', index)
+    app.router.add_get('/instance', instance)
     app.router.add_get('/static/{name:.*}', static)
     app.router.add_post('/login', login)
     app.router.add_get('/api/state', state)
@@ -430,13 +438,24 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     config = Config(args.home)
+    from .launch import reserve
+    try: listener = reserve(config, args.port, reopen=args.open)
+    except ValueError as exc: raise SystemExit(str(exc)) from None
     url = f'http://127.0.0.1:{args.port}/#' + config.data['local_token']
     (config.home / 'launch-url.txt').write_text(url)
     print(f'Dot Companion: http://127.0.0.1:{args.port} (local unlock link saved in {config.home / "launch-url.txt"})', flush=True)
-    if args.open:
+    if listener is None:
         import webbrowser
         webbrowser.open(url)
-    web.run_app(create_app(config), host='127.0.0.1', port=args.port, print=None, access_log=None)
+        print('Opened your running Companion. If you just updated, restart that instance to use the new version.', flush=True)
+        return
+    app = create_app(config)
+    if args.open:
+        async def open_when_listening(app):
+            import webbrowser
+            asyncio.get_running_loop().call_later(.5, webbrowser.open, url)
+        app.on_startup.append(open_when_listening)
+    web.run_app(app, sock=listener, print=None, access_log=None)
 
 
 if __name__ == '__main__': main()
