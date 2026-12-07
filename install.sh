@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 RELEASE='v0.1.0-alpha.8'
 VERSION='0.1.0a8'
-SOURCE_SHA='RELEASE_SOURCE_SHA256'
+SOURCE_SHA='6bf5d0d1e508337ace50f53d0dcdfabdffb16ed5fe0e430a6d236e424293dda5'
 UV_VERSION='0.13.13'
 ROOT="${DOT_COMPANION_INSTALL_ROOT:-$HOME/.local/share/dot-companion}"
 NO_OPEN=0
