@@ -2,10 +2,10 @@ function choiceField(form,label,name,value,options){
  const wrap=el('label',undefined,'field'),input=el('select');input.name=name;input.setAttribute('aria-label',label);
  for(const [id,title] of options){const option=el('option',title);option.value=id;input.append(option)}input.value=value;wrap.append(el('span',label),input);form.append(wrap);return input;
 }
-function platformEditor(title,build){
+function platformEditor(title,build,onSaved){
  const form=el('form',undefined,'settings-editor'),error=el('p','','settings-error');error.setAttribute('role','alert');
  const values=build(form),save=el('button','Save','primary');save.type='submit';const actions=el('div',undefined,'settings-editor-actions');actions.append(save);form.append(error,actions);
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;error.textContent='';const current=()=>form.isConnected&&$('#modal').open;try{await api('settings',values());const owned=current();if(owned)$('#modal').close();await refresh({preservePage:!owned})}catch(e){if(current())error.textContent=e.message;}finally{save.disabled=false}};
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;error.textContent='';const current=()=>form.isConnected&&$('#modal').open;try{await api('settings',values());const owned=current();if(owned)$('#modal').close();await refresh({preservePage:!owned});if(owned&&onSaved)await onSaved()}catch(e){if(current())error.textContent=e.message;}finally{save.disabled=false}};
  settingsDialog(title,[form]);
 }
 function showCodingAgent(){platformEditor('Coding agent',form=>{
@@ -19,7 +19,7 @@ function showSkills(){platformEditor('Skills',form=>{
  const paths=field(form,'Skill folders, one per line','skills_dirs',(state.config.skills_dirs||[]).join('\n'),'textarea');
  form.append(el('p','Only add folders you trust. Skills describe workflows; they cannot grant permissions.','connection-hint'));
  return ()=>({skills_dirs:paths.value.split('\n').map(s=>s.trim()).filter(Boolean)});
-})}
+},()=>typeof refreshSkills==='function'?refreshSkills():null)}
 function showExecution(){platformEditor('Command isolation',form=>{
  const c=state.config,mode=choiceField(form,'Run commands in','command_sandbox',c.command_sandbox||'host',[['host','This computer'],['docker','Docker sandbox']]);
  const image=field(form,'Container image','sandbox_image',c.sandbox_image||'alpine:3.21');

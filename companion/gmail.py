@@ -36,6 +36,8 @@ class Gmail:
         attempt = self.pending.pop(state, None)
         if not attempt or attempt[2] < time.time(): raise ValueError('Authorization expired; connect again')
         await self.token({'grant_type': 'authorization_code', 'code': code, 'code_verifier': attempt[0], 'redirect_uri': attempt[1]})
+        self.config.data['_gmail_connected_at'] = time.time()
+        self.config.save()
 
     async def execute(self, name, args):
         token = self.config.data['gmail_tokens']

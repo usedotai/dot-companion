@@ -38,7 +38,7 @@ function checkReplyAttachments(){
   const roots=new Map([['#reply-preview',new Node('div')],['#input',{selectionStart:0,selectionEnd:0}],['#composer-area',new Node('footer')],['#conversation',new Node('main')]]);
   const root={id:1,body:JSON.stringify({role:'assistant',content:'What would you like?'})};
   const tool=(id,tool_name,result)=>({id,reply_to:1,tool_name,body:JSON.stringify({role:'tool',content:JSON.stringify(result)})});
-  const c=context({replyTo:{id:1},historyCache:[root,
+  const c=context({state:{},replyTo:{id:1},historyCache:[root,
     {id:2,reply_to:1,body:JSON.stringify({role:'assistant',content:'Here they are.'})},
     tool(3,'image_search',{images:[{url:'/api/images/'+ 'a'.repeat(32)}]}),
     tool(4,'write_file',{output:{id:'file',name:'guide.md'}}),
@@ -76,38 +76,40 @@ async function checkSchedule(resumeIntent){
 }
 
 async function checkConnectionDialog(mode,telegram=true){
-  let release, entered, form;const gate=new Promise(resolve=>release=resolve), ready=new Promise(resolve=>entered=resolve);
+  let release, entered, body;const gate=new Promise(resolve=>release=resolve), ready=new Promise(resolve=>entered=resolve);
   const calls=[],dialogs=[],modal={open:true};
-  const c=context({state:{config:{name:'Dot'}},Object,
-    el:(...args)=>new Node(...args),button:text=>new Node('button',text),settingIcon:()=>new Node('icon'),
-    field:(form,label,name,value)=>{const input=new Node('input');form.append(input);return input;},
-    FormData:class{constructor(){return [];}},$:()=>modal,
-    refresh:async()=>{},settingsDialog:(title,nodes)=>{dialogs.push(title);if(!form)form=nodes.find(n=>n.tag==='form');},
+  const c=context({state:{config:{name:'Dot'}},Object,window:{},setTimeout(){},Date,Number,Math,
+    el:(...args)=>{const n=new Node(...args);n.insertBefore=(child)=>n.children.unshift(child);n.focus=()=>{};n.querySelectorAll=()=>flatten(n).filter(x=>x.tag==='button');return n;},
+    button:text=>new Node('button',text),settingIcon:()=>new Node('icon'),
+    field:(form,label,name,value)=>{const input=new Node('input');input.value=value||'fixture';input.focus=()=>{};form.append(input);return input;},
+    $:()=>modal,refresh:async()=>{},settingsDialog:(title,nodes)=>{dialogs.push(title);body=nodes[0];},
     api:async(path)=>{calls.push(path);if((mode==='closed-before-save'&&path==='settings')||(mode!=='closed-before-save'&&path!=='settings')){entered();await gate;}return {command:'/start fixture',url:'https://accounts.google.com/fixture'};}
-  },extract('function showConnection(kind){','const connectionLabels='));
-  c.showConnection(telegram?'telegram':'gmail');
+  },fs.readFileSync(require.resolve('../companion/static/customize.js'),'utf8'));
+  c.connectorMark=()=>new Node('icon');c.connectorItems=()=>[{id:'telegram',name:'Telegram'},{id:'gmail',name:'Gmail'}];
+  if(telegram)c.telegramTokenStep();else c.gmailClientStep();
+  const original=body,form=flatten(body).find(n=>n.tag==='form');
   const pending=form.onsubmit({preventDefault(){}});await ready;
-  if(mode==='closed-before-save'||mode==='closed'){modal.open=false;form.isConnected=false;}
-  if(mode==='replaced'){form.isConnected=false;dialogs.push('Unrelated dialog');}
+  if(mode==='closed-before-save'||mode==='closed'){modal.open=false;original.isConnected=false;}
+  if(mode==='replaced'){original.isConnected=false;dialogs.push('Unrelated dialog');}
   release();await pending;
   assert.equal(dialogs.length,mode==='replaced'||mode==='current'?2:1);
   assert.equal(calls.length,mode==='closed-before-save'?1:2);
   if(mode==='replaced')assert.equal(dialogs.at(-1),'Unrelated dialog');
-  if(mode==='current')assert.equal(dialogs.at(-1),telegram?'Connect Telegram':'Connect Gmail');
+  if(mode==='current')assert.equal(dialogs.at(-1),telegram?'Pair your account':'Sign in with Google');
 }
 async function checkTaskNavigation(){
  let reads=0,pages=0,controls=0;
  const c=context({room:'room',page:'settings',eventCursor:0,source:null,profileOpen:false,live:new Map(),state:{tasks:[{id:'task',status:'running'}]},
   EventSource:class{},api:async()=>{reads++;return {tasks:[{id:'task',status:'done'}]};},
-  renderNav(){},renderRequests(){},renderControls(){controls++;},renderPage(){pages++;},renderProfile(){},
- },extract('async function refresh(', 'function renderNav(')+extract('function connectEvents(){','(async()=>{try{if(location.hash'));
+  renderNav(){},renderRequests(){},renderControls(){controls++;},renderPage(){pages++;},renderProfile(){},renderDesktopStatus(){},
+ },extract('async function refresh(', 'function renderNav(')+extract('function connectEvents(){','window.dotCompanionReady='));
  c.connectEvents();
  await c.source.onmessage({data:JSON.stringify({seq:1,room:'room',task:'task',kind:'assistant.delta',data:{text:'Hello'}})});
  assert.equal(reads,0);assert.equal(pages,0);
  await c.source.onmessage({data:JSON.stringify({seq:2,room:'room',task:'task',kind:'task.status',data:{status:'done'}})});
  assert.equal(reads,1);assert.equal(pages,0);assert.equal(controls,1);assert.equal(c.state.tasks[0].status,'done');
  const node={hidden:false};let refreshes=0,renders=0;
- const nav=context({room:'room',page:'settings',historyCache:[],olderCursor:null,historyRoomRendered:null,
+ const nav=context({window:{},room:'room',page:'settings',historyCache:[],olderCursor:null,historyRoomRendered:null,
   clearReply:async()=>{},localStorage:{setItem(){}},closeMenus(){},document:{body:{classList:{remove(){}}}},$:()=>node,
   refresh:async()=>{refreshes++;},renderHistory:async()=>{assert.equal(refreshes,1);renders++;},renderRequests(){},renderControls(){},
  },extract('async function selectRoom(', 'function richMessage('));
@@ -191,9 +193,21 @@ async function checkCalendarWeekdayChoices(){
  assert.deepEqual(Array.from(payload.recurrence.weekdays),[1,4]);assert.equal(payload.recurrence.timezone,'Europe/Warsaw');assert.equal(payload.catch_up,'skip');
 }
 
+function checkOutputLinkText(){
+ const c=context({el:(...args)=>new Node(...args),document:{createTextNode:text=>new Node('text',text)},parseMarkdownTable:()=>null},extract('function richMessage(', 'async function renderHistory('));
+ const id='a'.repeat(32),label='[weekend.txt](/api/outputs/'+id+')';
+ const reply=flatten(c.richMessage('Created '+label+' for you.','assistant'));
+ assert.equal(reply.filter(n=>n.tag==='text').map(n=>n.textContent).join(''),'Created weekend.txt for you.');
+ const raw=c.richMessage(label,'user');assert.equal(raw.textContent,label);
+ const code=flatten(c.richMessage('```\n'+label+'\n```','assistant')).find(n=>n.tag==='code');assert.equal(code.textContent,label+'\n');
+ const hostile=flatten(c.richMessage('[file](javascript:alert(1)) [file](/api/outputs/../../settings)','assistant'));
+ assert.equal(hostile.filter(n=>n.tag==='a').length,0);
+ const external=flatten(c.richMessage('[Source](https://example.com)','assistant')).find(n=>n.tag==='a');assert.equal(external.href,'https://example.com');
+}
+
 (async()=>{
   for(const mode of ['unchanged','edited','reply-switch','reply-switch-edited']) await checkDraft(mode);
-  checkReplyAttachments();
+  checkReplyAttachments();checkOutputLinkText();
   await checkSchedule(true);await checkSchedule(false);await checkCalendarWeekdayChoices();
   for(const mode of ['closed-before-save','closed','replaced','current']) await checkConnectionDialog(mode);
   await checkConnectionDialog('current',false);checkAppearanceValidation();

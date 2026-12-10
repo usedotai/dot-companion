@@ -127,6 +127,8 @@ class Runtime:
             'browser': 'available with user approval' if 'browser' in names else 'unavailable',
         }) + '. Tool availability is not evidence that a search or verification has occurred.'
         prompt += '\nComputer connection: ' + ('connected; actions require approval' if self.config.data['computer_enabled'] else 'not connected. Computer capture/control is supported after setup. Explain Settings > Advanced > Computer access > Connect; Telegram users can use /computer. Never claim the product cannot view screens.')
+        if getattr(self, 'desktop', None):
+            prompt += '\nYou are integrated into Dot Desktop. Use harness for coding and building requests. It creates a real Desktop coding chat in a fresh scratch project, using Desktop’s selected model and normal approvals. A session_id continues only a coding chat linked to this conversation. The user can open its task card, inspect progress and approve actions in the adjacent pane. Do not invent completion or send fake task links. Use the actual returned result. Any applied_steering in that result was already sent to the coding agent; do not repeat it as new work. Generated outputs appear automatically as attachments. Other personal tasks continue with your existing tools.'
         telegram = bool(self.store.one('SELECT id FROM channels WHERE room=?', (task['room'],)))
         round_id = uid()
         if telegram:
@@ -290,10 +292,17 @@ class Runtime:
         if not c['gmail_tokens']: disabled.update({'gmail_search', 'gmail_read', 'gmail_send'})
         if not c['search_key'] and not c['search_url'] and not (uses_dot_api(self.config) and c['api_key']): disabled.add('web_search')
         if not c['browser_enabled']: disabled.add('browser')
-        if not c['harness_command'] and c.get('harness_kind', 'custom') == 'custom': disabled.update({'harness', 'harness_sessions'})
+        if not getattr(self, 'desktop', None) and not c['harness_command'] and c.get('harness_kind', 'custom') == 'custom': disabled.update({'harness', 'harness_sessions'})
         policy = self.store.one('SELECT tools FROM task_policies WHERE task=?', (task_id,)) if task_id else None
         allowed = set(json.loads(policy['tools'])) if policy else None
         selected = [t for t in TOOLS if t['function']['name'] not in disabled and (allowed is None or t['function']['name'] in allowed)]
+        if getattr(self, 'desktop', None):
+            from copy import deepcopy
+            selected = deepcopy(selected)
+            for tool in selected:
+                if tool['function']['name'] == 'harness':
+                    tool['function']['parameters']['properties']['title'] = {'type':'string', 'description':'A short user-facing title, such as Build a focus timer. Four to seven words.'}
+                    tool['function']['description'] = 'Build or edit a project in a real Dot Desktop coding chat. Uses Desktop’s selected model and normal action approvals. Opens a fresh scratch project unless session_id continues a chat from this Companion room. The user can open the linked task beside this conversation. Returns the coding result and session ID.'
         if not c['computer_enabled']:
             from copy import deepcopy
             selected = deepcopy(selected)

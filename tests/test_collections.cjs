@@ -1,0 +1,15 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(require.resolve('../companion/static/collections.js'),'utf8');
+const context=vm.createContext({localStorage:{getItem:()=>null},window:{},document:{querySelectorAll:()=>[]},$:()=>({close(){}}),suspendOnboarding(){},resumeOnboarding:()=>false,Set,Date,URL,Intl});vm.runInContext(source,context);
+vm.runInContext(`collectionQuery='FOCUS';collectionFilter='file'`,context);
+assert.equal(context.filteredCollection([{kind:'file',name:'focus.html'},{kind:'link',name:'Focus'},{kind:'file',name:'weekend.txt'}]).length,1);
+vm.runInContext(`collectionQuery='example.com';collectionFilter='all'`,context);
+assert.equal(context.filteredCollection([{kind:'link',name:'Docs',url:'https://example.com/a'}]).length,1);
+context.scheduleCompleted=j=>j.ran;
+assert.equal(context.scheduleKind({enabled:true}),'active');assert.equal(context.scheduleKind({enabled:false,ran:true}),'completed');assert.equal(context.scheduleKind({enabled:false,ran:false}),'paused');
+assert.deepEqual(JSON.parse(JSON.stringify(context.masonryPositions([100,200,80,150],2,12))),{positions:[{column:0,top:0},{column:1,top:0},{column:0,top:112},{column:0,top:204}],height:354});
+(async()=>{let resolve;context.window.dotCompanionReady=new Promise(r=>resolve=r);const calls=[];context.openCompanion=()=>calls.push('chat');context.openCollection=p=>calls.push(p);const first=context.window.dotDesktopNavigate('chat'),second=context.window.dotDesktopNavigate('artifacts');assert.equal(calls.length,0);resolve();await Promise.all([first,second]);assert.deepEqual(calls,['artifacts']);let finish;context.api=()=>new Promise(r=>finish=r);context.refresh=async()=>{};context.selectRoom=()=>calls.push('chat');const pending=context.window.dotDesktopNavigate('chat');await new Promise(setImmediate);await context.window.dotDesktopNavigate('projects');finish({id:'companion'});await pending;assert.deepEqual(calls,['artifacts','projects']);const messages=[];context.$=()=>({close:()=>{}});context.state={tasks:[{id:'saved-task'}]};context.hostAction=action=>messages.push(action);context.showTask=task=>messages.push(task.id);
+let selectFinished;context.selectRoom=()=>new Promise(r=>selectFinished=r);
+const sourceChat=context.openArtifactChat({room:'saved-room',task:'saved-task'});await context.window.dotDesktopNavigate('scheduled');selectFinished();await sourceChat;assert.deepEqual(messages,[]);
+context.selectRoom=async()=>{};await context.openArtifactChat({room:'saved-room',task:'saved-task'});assert.deepEqual(messages,['companionChatSelected','saved-task']);
+console.log('Collections: filters, statuses, startup, navigation ordering and artifact source-chat cancellation passed')})().catch(e=>{console.error(e);process.exitCode=1});

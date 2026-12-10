@@ -30,6 +30,20 @@ class NativeTests(unittest.TestCase):
   self.assertEqual(gui.actions,[])
 
 class MacNativeTests(unittest.TestCase):
+ def test_packaged_helper_needs_no_developer_tools(self):
+  import tempfile
+  from pathlib import Path
+  from unittest.mock import patch
+  from companion import native
+  with tempfile.TemporaryDirectory() as root:
+   helper=Path(root)/'native_bin/DotCompanionHelper';helper.parent.mkdir();helper.write_text('fixture');helper.chmod(0o700)
+   helper.with_name('source.sha256').write_text(native.native_source_digest()+'\n')
+   with patch.object(native,'MAC_PACKAGED_HELPER',helper),patch.object(native.subprocess,'run') as command:
+    self.assertEqual(native.build_macos_helper(Path(root)/'unused'),helper)
+    command.assert_not_called();self.assertFalse((Path(root)/'unused').exists())
+    helper.with_name('source.sha256').write_text('stale')
+    with self.assertRaisesRegex(ValueError,'Reinstall'):native.build_macos_helper(Path(root)/'unused')
+    command.assert_not_called()
  def test_native_dispatch_uses_private_helper(self):
   from unittest.mock import patch
   from companion import native

@@ -60,14 +60,18 @@ class Config:
 
     def public(self):
         from .provider_profiles import summaries
+        from .model import Model
+        subscription_connected = bool(Model(self).subscription())
         return {**{k: v for k, v in self.data.items() if k not in SECRETS and not k.startswith('_')},
                 "model_profiles": summaries(self),
                 "credential_store": "os" if self.data.get('_credential_revision') else "file",
                 "voice_api_key_saved": bool(self.data.get('voice_api_key')),
-                "connected": model_configured(self.data), "api_configured": model_configured(self.data),
+                "connected": model_configured(self.data) or subscription_connected, "api_configured": model_configured(self.data) or subscription_connected,
                 "api_key_saved": bool(self.data['api_key']),
                 "search_key_saved": bool(self.data['search_key']),
                 "telegram_configured": bool(self.data["telegram_token"]),
+                "google_oauth_configured": bool(self.data["google_client_id"] and self.data["google_client_secret"]),
+                "gmail_connected_at": self.data.get("_gmail_connected_at", 0),
                 "gmail_connected": bool(self.data["gmail_tokens"])}
 
     def proposed(self, values):

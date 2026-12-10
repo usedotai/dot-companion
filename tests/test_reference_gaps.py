@@ -71,7 +71,7 @@ class RecallTests(unittest.TestCase):
         self.store.close()
         self.store = Store(self.path)
         self.assertEqual(recall.search(self.store, self.room, 'new', 'original')['matches'][0]['message_id'], ident)
-        with sqlite3.connect(self.path.parent / 'backups/before-schema-2.sqlite') as backup:
+        with sqlite3.connect(self.path.parent / 'backups/before-schema-3-from-1.sqlite') as backup:
             self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0], 1)
             self.assertEqual(backup.execute('SELECT id FROM messages').fetchone()[0], ident)
         self.store.close(); self.store = Store(self.path)
