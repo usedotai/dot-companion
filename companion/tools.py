@@ -53,7 +53,7 @@ TOOLS = [
     spec("gmail_read", "Read one Gmail message after user approval.", {"id": S}, ["id"]),
     spec("gmail_send", "Send email with exact recipient, subject and body approved by the user.", {"to": S, "subject": S, "body": S}, ["to", "subject", "body"]),
     spec("computer", "Use installed apps with the user's approval. Open a known app with open_app and parameters.bundle_id. The built-in macOS executor supports observe (screen image plus accessibility), apps, open_app, accessibility, screenshot, click, Unicode type, key, scroll and drag. Task/app approval applies only to that app and expires when the task ends. Under that grant open_app and input actions return an observation; otherwise explicitly observe before acting. Every input requires parameters.expected_pid and the latest observation_id; use restore_target=true to return to the approved app. Never reuse an ID or coordinates from an earlier action/task. If an input was performed but its observation failed, observe again without repeating the input. Read the screenshot for layout and visual verification, and accessibility for labels/bounds. type uses text; key uses keys (modifiers then key); click uses x,y and optional button; drag uses x,y,to_x,to_y; scroll uses amount (-20..20). Input coordinates are main-display logical pixels. For a cropped screenshot, convert image coordinates using image_to_display: x=origin_x+image_x*scale_x and y=origin_y+image_y*scale_y. Accessibility bounds are already in display coordinates. For a screenshot the user explicitly wants delivered, set share=true and parameters.expected_pid to the intended app PID. Shared captures are app windows, never an unspecified desktop. This exposes that capture as an attachment in this conversation and its paired channel; never share routine observations. Status/capabilities are read-only permission checks. Tool approval is shown automatically; do not ask for it in prose.", {"action": {"type": "string", "enum": ["capabilities", "status", "apps", "open_app", "observe", "accessibility", "screenshot", "click", "type", "key", "scroll", "drag"]}, "share": {"type": "boolean", "description": "Only for screenshot: deliver the capture to this conversation and paired channel after approval."}, "parameters": {"type": "object", "properties": {"bundle_id": S, "expected_pid": {"type": "integer", "minimum": 1}, "observation_id": S, "restore_target": {"type": "boolean", "description": "Set true for targeted actions because approving can change foreground focus."}, "x": {"type": "number"}, "y": {"type": "number"}, "to_x": {"type": "number"}, "to_y": {"type": "number"}, "text": S, "keys": {"type": "array", "items": S}, "button": S, "amount": {"type": "number"}}}}, ["action"]),
-    spec("harness", "Run a task in the configured coding agent after approval. Optional session_id continues a session created in this conversation. Codex and Claude tools require separate user decisions. External agents use their own configured account. An interrupted action is not automatically replayed.", {"task": S, "session_id": S}, ["task"]),
+    spec("harness", "Run a task in the configured coding agent after approval. Optional session_id continues a session created in this conversation. Codex and Claude tools require separate user decisions. External agents use their own configured account. An interrupted action is not automatically replayed.", {"task": S, "session_id": S, "title": S}, ["task"]),
     spec("harness_sessions", "List coding sessions owned by this conversation, including their status.", {}),
     spec("plan_read", "Read this task's persistent checklist and revision. Plans describe progress, never grant permissions.", {}),
     spec("plan_write", "Replace this task's checklist using its current revision. At most 30 items with id, text and status pending/in_progress/done/cancelled. Plans survive compaction. Mark done only after checking the result.", {'revision': {'type': 'integer'}, 'items': {'type': 'array', 'items': {'type': 'object', 'properties': {'id': S, 'text': S, 'status': {'type': 'string', 'enum': ['pending', 'in_progress', 'done', 'cancelled']}}, 'required': ['id', 'text', 'status'], 'additionalProperties': False}}}, ['revision', 'items']),
@@ -162,6 +162,8 @@ class Tools:
         return self.skill_registry
 
     async def run_harness(self, args, task, room):
+        if getattr(self.runtime, 'desktop', None):
+            return await self.runtime.desktop.run(args, task, room)
         kind = self.config.data.get('harness_kind', 'custom')
         if self.config.data.get('command_sandbox', 'host') != 'host':
             raise ValueError('External coding agents run on the host. Docker command isolation does not cover them; choose Host explicitly to connect one')
@@ -364,9 +366,11 @@ class Tools:
         if name == 'skill_read':
             registry = self.skills()
             return registry.resource(args['id'], args['resource']) if args.get('resource') else registry.load(args['id'])
+        if name == 'harness_sessions' and getattr(self.runtime, 'desktop', None):
+            return {'sessions': [{k:j[k] for k in ('conversation','title','status')} for j in self.runtime.desktop.jobs() if j['room']==room['id'] and j['conversation']]}
         if name == 'harness_sessions':
             return {'sessions': self.harnesses.list(owner=room['id'])}
-        if name == 'harness' and self.config.data.get('harness_kind', 'custom') != 'custom':
+        if name == 'harness' and (getattr(self.runtime, 'desktop', None) or self.config.data.get('harness_kind', 'custom') != 'custom'):
             return await self.run_harness(args, task, room)
         if name == "delegate":
             return await self.runtime.delegate(task, args["task"])

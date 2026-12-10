@@ -1,5 +1,19 @@
 let introReplay=false,introGeneration=0,introName='Dot',introColor='coral',introTask=null,introSubmitting=false;
 let introPreset='ember';
+let introSuspended=false;
+function showIntroduction(visible){
+ $('#onboarding').hidden=!visible;
+ document.body.classList.toggle('introducing',visible);
+ $('aside').inert=visible;$('main').inert=visible;
+}
+function suspendOnboarding(){
+ if(!$('#onboarding').hidden){introSuspended=true;showIntroduction(false)}
+}
+function resumeOnboarding(){
+ if(introSuspended){introSuspended=false;showIntroduction(true);return true}
+ if(!state.config.onboarding_complete){startOnboarding();return true}
+ return false;
+}
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const introductionMotion={entranceDuration:900,copyStart:350,revealDuration:300,controlsDelay:120,controlsDuration:250,stepExitDuration:250};
 function introStep(step){for(const node of [$('#character'),$('.arrival-wash'),$('#intro-copy'),$('#intro-controls')])for(const animation of node.getAnimations())animation.cancel();$('#onboarding').dataset.step=step;$('#intro-controls').replaceChildren();}
@@ -10,7 +24,7 @@ function introContent(title,description){
 function revealStep(){if(reducedMotion.matches)return;for(const [i,node] of [$('#intro-copy'),$('#intro-controls')].entries())node.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:450,delay:i*100,easing:'ease-out'});}
 function arrivalFrames(){return [{transform:'translateY(48px) scale(.8)',opacity:0,filter:'blur(8px)'},{transform:'translateY(-5px) scale(1.02)',opacity:1,filter:'blur(0px)',offset:.75},{transform:'translateY(0) scale(1)',opacity:1,filter:'blur(0px)'}];}
 function startOnboarding(replay=false,preserveDraft=false){
- introReplay=replay;introGeneration++;introTask=null;introSubmitting=false;if(!preserveDraft){introName=state.config.name||'Dot';introColor=state.config.appearance||'coral';introPreset=state.config.avatar||'ember';CompanionCharacter.selectPreset(introPreset);}
+ introSuspended=false;introReplay=replay;introGeneration++;introTask=null;introSubmitting=false;if(!preserveDraft){introName=state.config.name||'Dot';introColor=state.config.appearance||'coral';introPreset=state.config.avatar||'ember';CompanionCharacter.selectPreset(introPreset);}
  document.body.classList.add('introducing');$('aside').inert=true;$('main').inert=true;$('#onboarding').hidden=false;$('#intro-close').hidden=!replay;introStep('welcome');CompanionCharacter.set('asleep');
  introContent('Meet your companion','A little character. A lot of possibilities.');
  const next=button('Continue',introNaming,'intro-primary');$('#intro-controls').append(next);
@@ -47,7 +61,7 @@ async function wakeCompanion(){
    if(generation!==introGeneration)return;const nextState=await api('state'),task=nextState.tasks.find(t=>t.id===introTask);state=nextState;
    if(task?.status==='done'){
     const history=await api(`rooms/${room}/history`),reply=history.map(m=>JSON.parse(m.body)).filter(m=>m.role==='assistant'&&m.content).at(-1)?.content;
-    await api('settings',{onboarding_complete:true});await refresh();introStep('ready');CompanionCharacter.set('awake');introContent(introName,reply||'Ready when you are.');const next=button('Continue',finishIntroduction,'intro-primary');$('#intro-controls').append(next);revealStep();next.focus({preventScroll:true});return;
+    await api('settings',{onboarding_complete:true});await refresh();introStep('ready');CompanionCharacter.set('awake');introContent(introName,reply||'Ready when you are.');const next=button('Continue',finishIntroduction,'intro-primary');$('#intro-controls').append(next);revealStep();if(!$('#onboarding').hidden)next.focus({preventScroll:true});return;
    }
    if(['failed','paused','cancelled'].includes(task?.status))throw Error(task.error||'The introduction was interrupted.');if(task?.status==='waiting'){await finishIntroduction();return}await new Promise(r=>setTimeout(r,750));
   }
@@ -55,6 +69,6 @@ async function wakeCompanion(){
  }catch(e){if(generation!==introGeneration)return;introTask=null;introStep('error');introContent('Couldn’t create your dot',e.message);$('#intro-controls').append(button('Try again',wakeCompanion,'intro-primary'),button('Back',introNaming,'intro-back'))}
 }
 async function finishIntroduction(){
- introGeneration++;await api('settings',{onboarding_complete:true});await refresh();const overlay=$('#onboarding');if(!reducedMotion.matches)await overlay.animate([{opacity:1},{opacity:0}],{duration:450,easing:'ease-out'}).finished;overlay.hidden=true;document.body.classList.remove('introducing');$('aside').inert=false;$('main').inert=false;CompanionCharacter.set('idle');await selectRoom(room);$('#input').focus();
+ introGeneration++;await api('settings',{onboarding_complete:true});await refresh();const overlay=$('#onboarding');if(!overlay.hidden&&!reducedMotion.matches)await overlay.animate([{opacity:1},{opacity:0}],{duration:450,easing:'ease-out'}).finished;const returnToChat=!overlay.hidden;introSuspended=false;showIntroduction(false);CompanionCharacter.set('idle');if(returnToChat){await selectRoom(room);$('#input').focus()}
 }
 $('#intro-close').onclick=()=>{introGeneration++;$('#onboarding').hidden=true;document.body.classList.remove('introducing');$('aside').inert=false;$('main').inert=false;CompanionCharacter.selectPreset(state.config.avatar||'ember');CompanionCharacter.set('idle');$('#settings-nav').focus()};

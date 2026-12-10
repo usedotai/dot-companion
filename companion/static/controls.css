@@ -199,3 +199,21 @@ header{border-bottom:0;background:linear-gradient(var(--paper) 60%,#18181800)}
  .profile-open #profile-toggle{visibility:hidden}
  .profile-actions button,.profile-device{min-height:44px}
 }
+
+/* The embedded character sheet keeps the portrait above a compact grid. */
+body.desktop-embedded .appearance-dialog{width:min(500px,calc(100vw - 32px));height:min(700px,calc(100dvh - 32px));padding:24px;max-width:500px}
+body.desktop-embedded .appearance-dialog>form{display:flex;flex-direction:column;gap:12px;min-height:0}
+body.desktop-embedded .appearance-preview{display:contents}
+body.desktop-embedded .appearance-preview .appearance-hero{order:0;flex:none;height:108px;min-height:0;margin:0;display:grid;place-items:center}
+body.desktop-embedded .appearance-preview .portrait-stage,body.desktop-embedded .appearance-preview .appearance-hero img{width:108px;height:108px}
+body.desktop-embedded .appearance-preview input{order:1;align-self:center;flex:none;width:min(260px,100%);font-size:26px;font-weight:600;line-height:34px;text-align:center;padding:4px 8px}
+body.desktop-embedded .appearance-preview .settings-error{order:2;text-align:center;margin:0}
+body.desktop-embedded .appearance-choices{order:3;flex:1;min-height:0;padding:4px 0}
+body.desktop-embedded .appearance-choices>h2,body.desktop-embedded .appearance-choices>h3{display:none}
+body.desktop-embedded .appearance-dialog .avatar-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;scrollbar-gutter:auto}
+body.desktop-embedded .appearance-dialog .avatar-choice{background:#ffffff05;border-radius:14px;min-height:78px;padding:8px 3px}
+body.desktop-embedded .appearance-dialog .avatar-choice img{width:54px;height:54px}
+body.desktop-embedded .appearance-preview .appearance-actions{order:4;flex:none;justify-content:flex-end;gap:8px;padding-top:6px}
+body.desktop-embedded .appearance-preview .appearance-actions button{flex:none;min-width:80px}
+@media(max-width:420px){body.desktop-embedded .appearance-dialog{padding:20px 16px}body.desktop-embedded .appearance-dialog .avatar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+body.desktop-embedded.profile-open #profile-toggle{visibility:visible}

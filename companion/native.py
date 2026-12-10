@@ -13,12 +13,21 @@ ACTIONS = ['capabilities','status','scope','request_permissions','apps','open_ap
 MAC_SOURCE = Path(__file__).with_name('native_source') / 'ComputerHelper.swift'
 MAC_FOCUS_SOURCE = MAC_SOURCE.with_name('Foreground.c')
 MAC_SWIFT_SOURCES = [MAC_SOURCE, MAC_SOURCE.with_name('WindowSelection.swift'), MAC_SOURCE.with_name('AgentCursor.swift')]
+MAC_PACKAGED_HELPER = Path(__file__).with_name('native_bin') / 'DotCompanionHelper'
+
+def native_source_digest():
+ return hashlib.sha256(b'\0'.join(f.read_bytes() for f in [*MAC_SWIFT_SOURCES, MAC_FOCUS_SOURCE])).hexdigest()
 
 def build_macos_helper(root):
  """Compile owned native source once at a stable, private installation path."""
+ if MAC_PACKAGED_HELPER.parent.exists():
+  stamp=MAC_PACKAGED_HELPER.with_name('source.sha256')
+  if not MAC_PACKAGED_HELPER.is_file() or not os.access(MAC_PACKAGED_HELPER,os.X_OK) or not stamp.is_file() or stamp.read_text().strip()!=native_source_digest():
+   raise ValueError('The bundled computer helper is incomplete. Reinstall the current Dot update.')
+  return MAC_PACKAGED_HELPER
  root=Path(root).resolve();root.mkdir(mode=0o700,parents=True,exist_ok=True)
  binary=root/'DotCompanionHelper';stamp=root/'source.sha256'
- digest=hashlib.sha256(b'\0'.join(f.read_bytes() for f in [*MAC_SWIFT_SOURCES, MAC_FOCUS_SOURCE])).hexdigest()
+ digest=native_source_digest()
  with (root/'build.lock').open('a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX)
   if binary.is_file() and stamp.is_file() and stamp.read_text()==digest:return binary

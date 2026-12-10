@@ -5,7 +5,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 
 
 def migrate(db, path):
@@ -18,7 +18,7 @@ def migrate(db, path):
     if tables and str(path) != ':memory:':
         root = Path(path).parent / 'backups'
         root.mkdir(mode=0o700, exist_ok=True)
-        target = root / ('before-schema-' + str(VERSION) + '.sqlite')
+        target = root / ('before-schema-' + str(VERSION) + '-from-' + str(version) + '.sqlite')
         if not target.exists():
             fd, temporary = tempfile.mkstemp(prefix='.migration-', dir=root)
             os.close(fd)
@@ -29,6 +29,9 @@ def migrate(db, path):
                 os.replace(temporary, target)
             finally:
                 if os.path.exists(temporary): os.unlink(temporary)
+    if version == 2:
+        desktop_migration(db)
+        return
     db.executescript('''
         BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS connection_checks(
@@ -76,3 +79,17 @@ def migrate(db, path):
         PRAGMA user_version=2;
         COMMIT;
     ''')
+
+    desktop_migration(db)
+
+def desktop_migration(db):
+    db.executescript("""
+    BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS desktop_jobs(
+      id TEXT PRIMARY KEY, task TEXT NOT NULL, room TEXT NOT NULL, title TEXT NOT NULL,
+      prompt TEXT NOT NULL, conversation TEXT, owner TEXT, status TEXT NOT NULL,
+      result TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+      cancel_requested INTEGER NOT NULL DEFAULT 0, created REAL, updated REAL);
+    PRAGMA user_version=3;
+    COMMIT;
+    """)

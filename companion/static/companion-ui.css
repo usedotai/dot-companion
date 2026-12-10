@@ -221,3 +221,32 @@ button.activity-card{display:block;width:100%;text-align:left}.activity-card p{o
 .schedule-weekdays .schedule-weekday:hover{background:#383838}
 .schedule-weekdays .schedule-weekday[aria-pressed="true"]{background:#ecd3ce;color:#392623;border-color:#ecd3ce}
 .schedule-weekdays .schedule-weekday:focus-visible{outline:2px solid #e6aaa0;outline-offset:3px}
+
+/* Desktop embedding keeps the native rail and the persistent personal room. */
+body.desktop-embedded #sidebar,body.desktop-embedded #sidebar-scrim{display:none!important}
+body.desktop-embedded main{margin-left:0!important;width:100%;border-radius:0;border:0}
+body.desktop-embedded #conversation{width:100%;min-width:0}
+body.desktop-embedded #profile-panel{position:absolute;z-index:10;right:12px;top:12px;width:min(316px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0}
+body.desktop-embedded .output-file-card{display:flex;align-items:center;width:fit-content;max-width:88%;min-height:36px;border:1px solid #ffffff1a;border-radius:12px;margin:6px 0;background:transparent}
+body.desktop-embedded .output-file-card .output-file{display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:13px}
+body.desktop-embedded .output-file-card .output-file>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.desktop-embedded .output-file-card svg{width:17px;height:17px;flex:none}
+body.desktop-embedded .output-save{display:grid;place-items:center;flex:none;width:30px;height:30px;padding:5px;margin-right:3px;color:var(--muted);border-radius:8px}
+body.desktop-embedded header{height:132px;min-height:0;position:absolute;inset:0 0 auto;z-index:4;background:linear-gradient(var(--paper) 25%,color-mix(in srgb,var(--paper) 90%,transparent) 65%,transparent);flex:none}
+body.desktop-embedded #profile-toggle{position:absolute;top:8px;left:50%;transform:translateX(-50%);flex-direction:column;gap:6px;max-width:70%;padding:0;background:transparent}
+body.desktop-embedded #profile-toggle .dot-ring{width:48px;height:48px}
+body.desktop-embedded #header-name{background:#18181c;border:1px solid #ffffff0f;border-radius:20px;padding:3px 12px;font-size:14px;line-height:20px}
+body.desktop-embedded .header-actions{position:absolute;right:14px;top:8px}
+body.desktop-embedded #chat{padding-top:132px;scroll-padding-top:132px}
+body.desktop-embedded #composer-area{padding-bottom:18px}
+.desktop-status{position:absolute;top:88px;left:50%;transform:translateX(-50%);max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:11px;line-height:18px;color:#a6a6af;pointer-events:none;padding:2px 8px;border:1px solid #ffffff08;border-radius:12px}
+.desktop-status.shimmer{background:linear-gradient(100deg,#72727c 35%,#eeeeF2 50%,#72727c 65%);background-size:220% 100%;background-clip:text;-webkit-background-clip:text;color:transparent;animation:desktop-shimmer 2s linear infinite}
+@keyframes desktop-shimmer{from{background-position:160% 0}to{background-position:-60% 0}}
+.desktop-task-card{display:flex;width:fit-content;flex-shrink:0;align-items:center;gap:9px;max-width:88%;height:34px;padding:0 12px;margin:6px 0 12px;border:1px solid #ffffff1a;border-radius:20px;background:transparent;color:var(--ink);font-size:13px;font-weight:400;text-align:left;transition:background .15s,border-color .15s}
+.desktop-task-card:hover{background:#ffffff08;border-color:#ffffff30}.desktop-task-card:disabled{opacity:.7}
+.desktop-task-mark{flex:none;width:14px;height:14px;line-height:14px;font-size:12px;text-align:center;color:#a9a9b5}
+.desktop-task-mark.spinning{border:1.6px solid #ffffff30;border-top-color:#eee;border-radius:50%;animation:desktop-spin 1s linear infinite;box-sizing:border-box}
+.desktop-task-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.desktop-task-chevron{margin-left:4px;color:#868690;font-size:20px}
+@keyframes desktop-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.desktop-status.shimmer,.desktop-task-mark.spinning{animation:none}.desktop-status.shimmer{background:none;color:#b1b1ba}}
+@media(max-width:600px){body.desktop-embedded header{height:132px}body.desktop-embedded .header-actions{right:6px}body.desktop-embedded #composer-area{padding-left:12px;padding-right:12px}}

@@ -19,12 +19,16 @@ from .telegram import Telegram
 STATIC = Path(__file__).parent / 'static'
 
 
-def create_app(config, store=None, model=None):
+def create_app(config, store=None, model=None, desktop_secret=None):
     store = store or Store(config.home / 'companion.sqlite')
     stopping = asyncio.Event()
     import hashlib
     cookie_name = "companion_session_" + hashlib.sha256(str(config.home).encode()).hexdigest()[:12]
     runtime = Runtime(config, store, model)
+    runtime.desktop = None
+    if desktop_secret:
+        from .desktop_host import DesktopHost
+        runtime.desktop = DesktopHost(runtime)
     telegram = Telegram(runtime)
     connections = Connections(runtime, telegram)
     from .voice import Voice, MAX_AUDIO_BYTES
@@ -46,7 +50,7 @@ def create_app(config, store=None, model=None):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Cache-Control'] = 'no-store'
-        response.headers['Content-Security-Policy'] = (
+        if 'Content-Security-Policy' not in response.headers: response.headers['Content-Security-Policy'] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; "
             "frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -56,6 +60,7 @@ def create_app(config, store=None, model=None):
         return response
 
     app = web.Application(middlewares=[guard], client_max_size=1024*1024)
+    if runtime.desktop: runtime.desktop.routes(app, desktop_secret)
     app['runtime'], app['config'], app['store'], app['telegram'] = runtime, config, store, telegram
 
     async def index(request): return web.FileResponse(STATIC / 'index.html')
@@ -70,7 +75,7 @@ def create_app(config, store=None, model=None):
         name = request.match_info['name']
         path = (STATIC / name).resolve()
         if not path.is_relative_to(STATIC.resolve()) or not path.is_file(): raise web.HTTPNotFound()
-        if not (name in {'app.js', 'controls.js', 'controls.css', 'providers.js', 'platform.js', 'markdown-table.js', 'style.css', 'character.js', 'character-gaze.js', 'onboarding.js', 'companion-ui.css'} or (name.startswith('avatars/') and path.suffix in {'.png', '.json'})): raise web.HTTPNotFound()
+        if not (name in {'app.js', 'collections.js', 'collections.css', 'customize.js', 'customize.css', 'connector-backdrop.png', 'controls.js', 'controls.css', 'providers.js', 'platform.js', 'markdown-table.js', 'style.css', 'character.js', 'character-gaze.js', 'onboarding.js', 'companion-ui.css'} or (name.startswith('avatars/') and path.suffix in {'.png', '.json'})): raise web.HTTPNotFound()
         return web.FileResponse(path)
 
     async def login(request):
@@ -177,6 +182,19 @@ def create_app(config, store=None, model=None):
     async def computer_status(request):
         return web.json_response(await runtime.tools.computer_status())
 
+    async def library(request):
+        from .library import catalog
+        return web.json_response({'items': catalog(store)})
+
+    async def skills(request):
+        registry = runtime.tools.skills(refresh=True)
+        return web.json_response({'skills': [s.public() for s in registry.skills.values()],
+                                  'errors': [{'error': runtime.safe_error(e.get('error', 'Skill unavailable'))} for e in registry.errors[:20]]})
+
+    async def skill_detail(request):
+        registry = runtime.tools.skills()
+        return web.json_response(registry.load(request.match_info['id']))
+
     async def computer_permission(request):
         body = await request.json()
         return web.json_response(await runtime.tools.computer_status(body.get('permission')))
@@ -192,9 +210,10 @@ def create_app(config, store=None, model=None):
             'images': store.rows('SELECT id,room,task,title,source_url,credit,created FROM images ORDER BY created DESC LIMIT 200'),
             'outputs': store.rows('SELECT id,room,task,name,bytes,created FROM outputs ORDER BY created DESC LIMIT 200'),
             'schedule_runs': store.rows("SELECT r.*,t.status,t.error,(SELECT CASE WHEN COUNT(*)=0 THEN NULL WHEN SUM(d.status='unknown')>0 THEN 'Delivery unconfirmed' WHEN SUM(d.status='failed')>0 THEN 'Not delivered' WHEN SUM(d.status IN ('sending','pending'))>0 THEN 'Sending' WHEN SUM(d.status='confirmed')>0 THEN 'Confirmed by you' ELSE 'Delivered' END FROM deliveries d JOIN events e ON e.seq=d.event WHERE e.task=r.task AND e.kind='assistant.final') AS delivery FROM schedule_runs r JOIN tasks t ON t.id=r.task ORDER BY r.created DESC LIMIT 100"),
-            'telegram': {'paired': bool(store.one("SELECT id FROM channels WHERE id LIKE 'telegram:%'")), 'error': telegram.last_error or telegram.intake.error()},
+            'telegram': {'paired': bool(store.one("SELECT id FROM channels WHERE id LIKE 'telegram:%'")), 'paired_at': store.one("SELECT COALESCE(MAX(created),0) AS value FROM channels WHERE id LIKE 'telegram:%'")['value'], 'error': telegram.last_error or telegram.intake.error()},
             'connections': connections.states(), 'browser': runtime.tools.browser_status(),
             'deliveries': store.rows("SELECT d.destination,d.event,d.status,d.error,d.updated,e.kind,e.created,substr(json_extract(e.data,'$.text'),1,240) AS preview FROM deliveries d JOIN events e ON e.seq=d.event WHERE d.status IN ('failed','unknown') ORDER BY d.updated DESC LIMIT 50"),
+            'desktop': {'connected': bool(runtime.desktop), 'jobs': runtime.desktop.jobs() if runtime.desktop else []},
             'config': config.public()})
 
     async def room(request):
@@ -285,7 +304,20 @@ def create_app(config, store=None, model=None):
             return web.json_response(await Model(draft).models())
         except Exception:
             raise ValueError('Could not list models. Check the server and key, or enter a model ID manually.') from None
-    async def pair(request): return web.json_response(telegram.pairing())
+    async def pair(request):
+        if not config.data.get('telegram_token'):
+            raise ValueError('Add the token from BotFather first.')
+        try:
+            bot = await telegram.api('getMe', {})
+            username = bot.get('username', '')
+            if not bot.get('is_bot') or not re.fullmatch(r'[A-Za-z0-9_]{5,32}', username):
+                raise ValueError()
+        except Exception:
+            raise ValueError('Could not connect to your bot. Check the BotFather token and try again.') from None
+        data = telegram.pairing()
+        data.update({'bot_name': bot.get('first_name') or username,
+                     'url': 'https://t.me/' + username + '?start=' + data['command'].split(' ', 1)[1]})
+        return web.json_response(data)
     async def gmail_start(request): return web.json_response({'url': runtime.gmail.start('http://' + request.host + '/oauth/gmail')})
     async def gmail_callback(request):
         await runtime.gmail.callback(request.query.get('state', ''), request.query.get('code', ''))
@@ -366,6 +398,8 @@ def create_app(config, store=None, model=None):
     app.router.add_post('/login', login)
     app.router.add_get('/api/state', state)
     app.router.add_post('/api/connections/{service}/test', connection_test)
+    app.router.add_get('/api/skills', skills)
+    app.router.add_get('/api/skills/{id}', skill_detail)
     app.router.add_get('/api/voice/status', voice_status)
     app.router.add_post('/api/voice/transcribe', voice_transcribe)
     app.router.add_post('/api/voice/speech', voice_speech)
@@ -399,6 +433,7 @@ def create_app(config, store=None, model=None):
     app.router.add_get('/api/events', events)
     app.router.add_get('/artifacts/{name}', artifact)
     app.router.add_get('/api/outputs/{output}', output)
+    app.router.add_get('/api/library', library)
     app.router.add_get('/api/computer/status', computer_status)
     app.router.add_post('/api/computer/permissions', computer_permission)
 
